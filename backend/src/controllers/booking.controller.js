@@ -1,0 +1,142 @@
+
+import * as BookingService from "../services/booking.service.js";
+
+const handleError = (res, error) => {
+  console.error("Booking API Error:", error);
+
+  return res.status(error.statusCode || 500).json({
+    success: false,
+    message: error.statusCode
+      ? error.message
+      : "Internal server error",
+  });
+};
+
+// POST /bookings
+export const createBooking = async (req, res) => {
+  try {
+    const booking = await BookingService.createBooking(
+      req.user.id,
+      req.body
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Booking request created successfully",
+      data: { booking },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// GET /bookings/my-bookings
+export const getMyBookings = async (req, res) => {
+  try {
+    const result = await BookingService.getMyBookings(
+      req.user.id,
+      req.validatedQuery
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Your bookings fetched successfully",
+      data: result.bookings,
+      pagination: result.pagination,
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// GET /bookings/:id
+export const getBookingById = async (req, res) => {
+  try {
+    const booking = await BookingService.getBookingById(
+      req.validatedParams.id,
+      req.user
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Booking fetched successfully",
+      data: { booking },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// PATCH /bookings/:id/cancel
+export const cancelBooking = async (req, res) => {
+  try {
+    const booking = await BookingService.cancelBooking(
+      req.validatedParams.id,
+      req.user.id,
+      req.body.cancellationReason
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Booking cancelled successfully",
+      data: { booking },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// PATCH /bookings/:id/respond
+export const respondToBooking = async (req, res) => {
+  try {
+    const booking = await BookingService.respondToBooking(
+      req.validatedParams.id,
+      req.user.id,
+      req.body
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: `Booking ${booking.status.toLowerCase()} successfully`,
+      data: { booking },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// GET /bookings/admin/all
+export const getAllBookings = async (req, res) => {
+  try {
+    const result = await BookingService.getAllBookings(
+      req.validatedQuery
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "All bookings fetched successfully",
+      data: result.bookings,
+      pagination: result.pagination,
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// PATCH /bookings/admin/:id/status
+export const updateAdminBookingStatus = async (req, res) => {
+  try {
+    const booking = await BookingService.updateAdminBookingStatus(
+      req.validatedParams.id,
+      req.body
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Booking status updated successfully",
+      data: { booking },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};

@@ -18,13 +18,13 @@ const navigation = [
     icon: House,
   },
   {
-    label: "Companions",
-    href: "/companions",
+    label: "Availability",
+    href: "/buddy/availability",
     icon: Heart,
   },
   {
     label: "Bookings",
-    href: "/buddy/bookings",
+    href: "/buddy/booking",
     icon: CalendarDays,
   },
   {

@@ -23,7 +23,9 @@ import {
   publicCompanionIdSchema,
 } from "../validations/companion.validation.js";
 
-import authMiddleware from "../middleware/auth.middleware.js";
+import authMiddleware, {
+  optionalAuthMiddleware,
+} from "../middleware/auth.middleware.js";
 
 import {
   validate,
@@ -32,6 +34,10 @@ import {
 } from "../middleware/validate.middleware.js";
 
 const router = Router();
+
+// ============================================
+// AUTHORIZATION MIDDLEWARE
+// ============================================
 
 // Super Admin authorization middleware
 const superAdminOnly = (req, res, next) => {
@@ -59,7 +65,7 @@ const customerOnly = (req, res, next) => {
 
 // ============================================
 // PUBLIC COMPANION ROUTES
-// No authentication required
+// Optional authentication
 // ============================================
 
 // GET /companions/filters
@@ -69,8 +75,11 @@ router.get(
 );
 
 // GET /companions
+// Guests can browse all approved profiles.
+// Logged-in customers will not see their own profile.
 router.get(
   "/",
+  optionalAuthMiddleware,
   validateQuery(publicCompanionQuerySchema),
   getPublicCompanions
 );
@@ -151,8 +160,11 @@ router.patch(
 // ============================================
 
 // GET /companions/:id
+// Guests can view approved profiles.
+// Logged-in customers cannot view their own public profile.
 router.get(
   "/:id",
+  optionalAuthMiddleware,
   validateParams(publicCompanionIdSchema),
   getPublicCompanionById
 );

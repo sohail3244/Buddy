@@ -359,7 +359,10 @@ const publicCompanionSelect = {
   createdAt: true,
 };
 
-export const getPublicCompanionProfiles = async (filters) => {
+export const getPublicCompanionProfiles = async (
+  filters,
+  currentUserId = null
+) => {
   const {
     page,
     limit,
@@ -377,6 +380,12 @@ export const getPublicCompanionProfiles = async (filters) => {
 
   const where = {
     status: "APPROVED",
+
+      ...(currentUserId && {
+    userId: {
+      not: currentUserId,
+    },
+  }),
 
     ...(gender && { gender }),
 
@@ -403,15 +412,15 @@ export const getPublicCompanionProfiles = async (filters) => {
 
     ...(minHourlyRate !== undefined || maxHourlyRate !== undefined
       ? {
-          hourlyRate: {
-            ...(minHourlyRate !== undefined && {
-              gte: minHourlyRate,
-            }),
-            ...(maxHourlyRate !== undefined && {
-              lte: maxHourlyRate,
-            }),
-          },
-        }
+        hourlyRate: {
+          ...(minHourlyRate !== undefined && {
+            gte: minHourlyRate,
+          }),
+          ...(maxHourlyRate !== undefined && {
+            lte: maxHourlyRate,
+          }),
+        },
+      }
       : {}),
   };
 
@@ -463,17 +472,26 @@ export const getPublicCompanionProfiles = async (filters) => {
   };
 };
 
-export const getPublicCompanionProfileById = async (id) => {
+export const getPublicCompanionProfileById = async (
+  id,
+  currentUserId = null
+) => {
   const profile = await prisma.companionProfile.findFirst({
     where: {
       id,
       status: "APPROVED",
+
+      ...(currentUserId && {
+        userId: {
+          not: currentUserId,
+        },
+      }),
     },
     select: publicCompanionSelect,
   });
 
   if (!profile) {
-    throw new ApiError(404, "Companion profile not found");
+    throw createError("Companion profile not found", 404);
   }
 
   return profile;

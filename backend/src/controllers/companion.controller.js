@@ -140,7 +140,8 @@ export const updateCompanionProfileStatus = async (req, res) => {
 export const getPublicCompanions = async (req, res, next) => {
   try {
     const result = await CompanionService.getPublicCompanionProfiles(
-      req.validatedQuery
+      req.validatedQuery,
+      req.user?.id || null
     );
 
     return res.status(200).json({
@@ -157,7 +158,8 @@ export const getPublicCompanions = async (req, res, next) => {
 export const getPublicCompanionById = async (req, res, next) => {
   try {
     const profile = await CompanionService.getPublicCompanionProfileById(
-      req.validatedParams.id
+      req.validatedParams.id,
+      req.user?.id || null
     );
 
     return res.status(200).json({

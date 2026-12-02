@@ -2,6 +2,45 @@
 import jwt from "jsonwebtoken";
 import { prisma } from "../config/db.js";
 
+const getAuthenticatedUser = async (token) => {
+  if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET is missing");
+  }
+
+  const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+    issuer: "rental-companion-api",
+  });
+
+  if (!decoded.sub) {
+    throw new Error("Invalid authentication token");
+  }
+
+  const user = await prisma.user.findUnique({
+    where: {
+      id: decoded.sub,
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: true,
+      status: true,
+    },
+  });
+
+  if (!user || user.status !== "ACTIVE") {
+    throw new Error("User is not active");
+  }
+
+  if (!["SUPER_ADMIN", "CUSTOMER"].includes(user.role)) {
+    throw new Error("User is not authorized");
+  }
+
+  return user;
+};
+
+// Required authentication middleware
 const authMiddleware = async (req, res, next) => {
   try {
     const token = req.cookies?.accessToken;
@@ -13,62 +52,7 @@ const authMiddleware = async (req, res, next) => {
       });
     }
 
-    if (!process.env.JWT_SECRET) {
-      console.error("JWT_SECRET is missing");
-
-      return res.status(500).json({
-        success: false,
-        message: "Authentication configuration error",
-      });
-    }
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
-      issuer: "rental-companion-api",
-    });
-
-    if (!decoded.sub) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid authentication token",
-      });
-    }
-
-    const user = await prisma.user.findUnique({
-      where: {
-        id: decoded.sub,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        role: true,
-        status: true,
-      },
-    });
-
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: "User no longer exists",
-      });
-    }
-
-    if (user.status !== "ACTIVE") {
-      return res.status(403).json({
-        success: false,
-        message: "Your account is not active",
-      });
-    }
-
-    if (!["SUPER_ADMIN", "CUSTOMER"].includes(user.role)) {
-      return res.status(403).json({
-        success: false,
-        message: "You are not authorized",
-      });
-    }
-
-    req.user = user;
+    req.user = await getAuthenticatedUser(token);
 
     next();
   } catch (error) {
@@ -78,6 +62,23 @@ const authMiddleware = async (req, res, next) => {
       success: false,
       message: "Invalid or expired token",
     });
+  }
+};
+
+// Optional authentication middleware
+export const optionalAuthMiddleware = async (req, res, next) => {
+  try {
+    const token = req.cookies?.accessToken;
+
+    if (token) {
+      req.user = await getAuthenticatedUser(token);
+    }
+
+    next();
+  } catch (error) {
+    // Public routes remain accessible even if authentication fails.
+    req.user = null;
+    next();
   }
 };
 

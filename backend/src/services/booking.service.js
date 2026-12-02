@@ -151,7 +151,8 @@ export const createBooking = async (customerId, data) => {
 // CUSTOMER BOOKINGS
 // ============================================
 
-export const getMyBookings = async (customerId, filters) => {
+
+export const getMyBookings = async (userId, filters) => {
   const {
     page,
     limit,
@@ -161,7 +162,22 @@ export const getMyBookings = async (customerId, filters) => {
   } = filters;
 
   const where = {
-    customerId,
+    OR: [
+      // Bookings created by this customer
+      {
+        customerId: userId,
+      },
+
+      // Booking requests received by this companion owner
+      {
+        companionProfile: {
+          is: {
+            userId,
+          },
+        },
+      },
+    ],
+
     ...(status && { status }),
   };
 
@@ -175,10 +191,20 @@ export const getMyBookings = async (customerId, filters) => {
       orderBy: {
         [sortBy]: sortOrder,
       },
-      include: bookingInclude,
+      include: {
+        ...bookingInclude,
+        customer: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
     }),
 
-    prisma.booking.count({ where }),
+    prisma.booking.count({
+      where,
+    }),
   ]);
 
   return {
@@ -193,6 +219,7 @@ export const getMyBookings = async (customerId, filters) => {
     },
   };
 };
+
 
 // ============================================
 // GET BOOKING BY ID

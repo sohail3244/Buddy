@@ -147,7 +147,8 @@ export const useAuth = () => {
   const logout = useLogout();
 
   return {
-    user: currentUser.data?.user ?? currentUser.data ?? null,
+    user: currentUser.data?.data?.user ?? null,
+    isAuthenticated: Boolean(currentUser.data?.data?.user),
     isAuthenticated: Boolean(currentUser.data),
     isLoading: currentUser.isLoading,
     isFetching: currentUser.isFetching,

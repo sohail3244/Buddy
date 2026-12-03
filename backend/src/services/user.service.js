@@ -2,9 +2,7 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "../config/db.js";
 
-import {
-  compareOtp,
-} from "../utils/generateOtp.js";
+import { compareOtp } from "../utils/generateOtp.js";
 
 import {
   createRegistrationOtp,
@@ -31,6 +29,12 @@ const publicUserSelect = {
   longitude: true,
   state: true,
   city: true,
+
+  // Customer media
+  profilePhoto: true,
+  galleryPhotos: true,
+  verificationStatus: true,
+
   createdAt: true,
   updatedAt: true,
 };
@@ -53,6 +57,11 @@ const normalizePendingData = (data) => ({
   longitude: data.longitude,
   state: data.state,
   city: data.city,
+
+  // Customer media
+  profilePhoto: data.profilePhoto ?? null,
+  galleryPhotos: data.galleryPhotos ?? [],
+  verificationSelfieKey: data.verificationSelfieKey ?? null,
 });
 
 const checkExistingCustomer = async (email, mobileNumber) => {
@@ -87,7 +96,10 @@ const getPendingRegistration = async (email) => {
   });
 
   if (!pending) {
-    throw createError("Registration not found. Please register again", 404);
+    throw createError(
+      "Registration not found. Please register again",
+      404
+    );
   }
 
   return pending;
@@ -131,7 +143,9 @@ export const registerCustomer = async (data) => {
 
     if (elapsedSeconds < OTP_RESEND_COOLDOWN_SECONDS) {
       throw createError(
-        `Please wait ${Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - elapsedSeconds)} seconds before requesting another OTP`,
+        `Please wait ${Math.ceil(
+          OTP_RESEND_COOLDOWN_SECONDS - elapsedSeconds
+        )} seconds before requesting another OTP`,
         429
       );
     }
@@ -170,21 +184,20 @@ export const registerCustomer = async (data) => {
       firstName,
     });
   } catch (error) {
-    
-  console.error("Registration Email Error:", error);
+    console.error("Registration Email Error:", error);
 
-  await prisma.pendingCustomerRegistration.deleteMany({
-    where: {
-      email,
-      otpHash: otpData.otpHash,
-    },
-  });
+    await prisma.pendingCustomerRegistration.deleteMany({
+      where: {
+        email,
+        otpHash: otpData.otpHash,
+      },
+    });
 
-  throw createError(
-    "Unable to send verification email. Please check SMTP configuration",
-    502
-  );
-}
+    throw createError(
+      "Unable to send verification email. Please check SMTP configuration",
+      502
+    );
+  }
 
   return {
     email,
@@ -201,7 +214,10 @@ export const verifyRegistrationOtp = async ({ email, otp }) => {
       where: { id: pending.id },
     });
 
-    throw createError("OTP has expired. Please register again", 400);
+    throw createError(
+      "OTP has expired. Please register again",
+      400
+    );
   }
 
   if (pending.attempts >= OTP_MAX_ATTEMPTS) {
@@ -232,7 +248,9 @@ export const verifyRegistrationOtp = async ({ email, otp }) => {
     }
 
     throw createError(
-      `Invalid OTP. ${OTP_MAX_ATTEMPTS - updated.attempts} attempts remaining`,
+      `Invalid OTP. ${
+        OTP_MAX_ATTEMPTS - updated.attempts
+      } attempts remaining`,
       400
     );
   }
@@ -258,6 +276,12 @@ export const verifyRegistrationOtp = async ({ email, otp }) => {
         longitude: pending.longitude,
         state: pending.state,
         city: pending.city,
+
+        // Customer media
+        profilePhoto: pending.profilePhoto,
+        galleryPhotos: pending.galleryPhotos,
+        verificationSelfieKey: pending.verificationSelfieKey,
+        verificationStatus: "PENDING",
       },
       select: publicUserSelect,
     });
@@ -277,7 +301,10 @@ export const resendRegistrationOtp = async ({ email }) => {
   const pending = await getPendingRegistration(email);
 
   if (pending.expiresAt <= new Date()) {
-    throw createError("Registration has expired. Please register again", 400);
+    throw createError(
+      "Registration has expired. Please register again",
+      400
+    );
   }
 
   const elapsedSeconds =
@@ -285,7 +312,9 @@ export const resendRegistrationOtp = async ({ email }) => {
 
   if (elapsedSeconds < OTP_RESEND_COOLDOWN_SECONDS) {
     throw createError(
-      `Please wait ${Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - elapsedSeconds)} seconds before requesting another OTP`,
+      `Please wait ${Math.ceil(
+        OTP_RESEND_COOLDOWN_SECONDS - elapsedSeconds
+      )} seconds before requesting another OTP`,
       429
     );
   }
@@ -309,7 +338,12 @@ export const resendRegistrationOtp = async ({ email }) => {
       firstName: pending.firstName,
     });
   } catch (error) {
-    throw createError("Unable to send OTP. Please try again", 502);
+    console.error("Resend OTP Email Error:", error);
+
+    throw createError(
+      "Unable to send OTP. Please try again",
+      502
+    );
   }
 
   return {
@@ -351,11 +385,16 @@ export const updateMyProfile = async (userId, data) => {
           { mobileNumber: data.mobileNumber },
         ],
       },
-      select: { id: true },
+      select: {
+        id: true,
+      },
     });
 
     if (duplicateMobile) {
-      throw createError("Mobile number is already registered", 409);
+      throw createError(
+        "Mobile number is already registered",
+        409
+      );
     }
   }
 
@@ -376,6 +415,10 @@ export const updateMyProfile = async (userId, data) => {
   if (data.mobileNumber) {
     updateData.phone = data.mobileNumber;
   }
+
+  // Prevent clients from changing verification fields directly
+  delete updateData.verificationStatus;
+  delete updateData.verificationSelfieKey;
 
   return prisma.user.update({
     where: { id: userId },

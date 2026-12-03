@@ -10,6 +10,7 @@ import {
 } from "../controllers/user.controller.js";
 
 import authMiddleware from "../middleware/auth.middleware.js";
+import upload from "../middleware/upload.middleware.js";
 
 import {
   validate,
@@ -21,9 +22,26 @@ import {
 
 const router = Router();
 
+// Registration media upload configuration
+const registrationMediaUpload = upload.fields([
+  {
+    name: "profilePhoto",
+    maxCount: 1,
+  },
+  {
+    name: "galleryPhotos",
+    maxCount: 5,
+  },
+  {
+    name: "verificationSelfie",
+    maxCount: 1,
+  },
+]);
+
 // Public routes
 router.post(
   "/register",
+  registrationMediaUpload,
   validate(registerSchema),
   register
 );

@@ -1,5 +1,6 @@
 
 import * as UserService from "../services/user.service.js";
+import imagekit from "../config/imagekit.js";
 
 const handleError = (res, error) => {
   console.error("User API Error:", error);
@@ -12,10 +13,63 @@ const handleError = (res, error) => {
   });
 };
 
+// Upload a single image to ImageKit
+const uploadUserImage = async (file, folder) => {
+  if (!file) return null;
+
+  const result = await imagekit.upload({
+    file: file.buffer,
+    fileName: `${Date.now()}-${file.originalname.replace(
+      /[^a-zA-Z0-9._-]/g,
+      "_"
+    )}`,
+    folder,
+    useUniqueFileName: true,
+  });
+
+  return {
+    url: result.url,
+    fileId: result.fileId,
+    name: result.name,
+  };
+};
+
 // POST /users/register
 export const register = async (req, res) => {
   try {
-    const result = await UserService.registerCustomer(req.body);
+    const profilePhotoFile = req.files?.profilePhoto?.[0] || null;
+    const galleryPhotoFiles = req.files?.galleryPhotos || [];
+    const verificationSelfieFile =
+      req.files?.verificationSelfie?.[0] || null;
+
+    // Upload profile photo
+    const profilePhoto = await uploadUserImage(
+      profilePhotoFile,
+      "/buddy/customers"
+    );
+
+    // Upload gallery photos
+    const galleryResults = await Promise.all(
+      galleryPhotoFiles.map((file) =>
+        uploadUserImage(file, "/buddy/customers/gallery")
+      )
+    );
+
+    // Upload verification selfie
+    const verificationSelfie = await uploadUserImage(
+      verificationSelfieFile,
+      "/buddy/customers/verification"
+    );
+
+    const result = await UserService.registerCustomer({
+      ...req.body,
+
+      profilePhoto: profilePhoto?.url || null,
+
+      galleryPhotos: galleryResults.map((image) => image.url),
+
+      verificationSelfieKey: verificationSelfie?.fileId || null,
+    });
 
     return res.status(200).json({
       success: true,

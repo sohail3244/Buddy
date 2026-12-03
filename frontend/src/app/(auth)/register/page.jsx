@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Heart,
@@ -19,6 +18,9 @@ import {
   CheckCircle2,
   RefreshCw,
   KeyRound,
+  Camera,
+  ImagePlus,
+  X,
 } from "lucide-react";
 
 import {
@@ -44,20 +46,24 @@ export default function RegisterPage() {
   const [otpError, setOtpError] = useState("");
   const [otpSuccess, setOtpSuccess] = useState("");
 
-  const {
-    mutateAsync: register,
-    isPending: isRegistering,
-  } = useRegister();
+  // Customer media
+  const [profilePhotoFile, setProfilePhotoFile] = useState(null);
+  const [galleryPhotoFiles, setGalleryPhotoFiles] = useState([]);
+  const [selfieFile, setSelfieFile] = useState(null);
 
-  const {
-    mutateAsync: verifyEmailOtp,
-    isPending: isVerifyingOtp,
-  } = useVerifyEmailOtp();
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState("");
 
-  const {
-    mutateAsync: resendEmailOtp,
-    isPending: isResendingOtp,
-  } = useResendEmailOtp();
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+
+  const { mutateAsync: register, isPending: isRegistering } = useRegister();
+
+  const { mutateAsync: verifyEmailOtp, isPending: isVerifyingOtp } =
+    useVerifyEmailOtp();
+
+  const { mutateAsync: resendEmailOtp, isPending: isResendingOtp } =
+    useResendEmailOtp();
 
   const [formData, setFormData] = useState({
     firstName: "",
@@ -75,6 +81,27 @@ export default function RegisterPage() {
     acceptTerms: false,
   });
 
+  // Attach camera stream to video element
+  useEffect(() => {
+    if (cameraOpen && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+
+      videoRef.current.play().catch(() => {
+        setCameraError("Unable to start camera preview.");
+      });
+    }
+  }, [cameraOpen]);
+
+  // Stop camera when component unmounts
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+    };
+  }, []);
+
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
 
@@ -87,6 +114,126 @@ export default function RegisterPage() {
     setSuccessMessage("");
   };
 
+  // Profile picture selection
+  const handleProfilePhotoChange = (e) => {
+    const file = e.target.files?.[0] || null;
+
+    if (file && !file.type.startsWith("image/")) {
+      setSubmitError("Please select a valid profile image.");
+      e.target.value = "";
+      return;
+    }
+
+    setProfilePhotoFile(file);
+    setSubmitError("");
+  };
+
+  // Gallery photo selection
+  const handleGalleryPhotosChange = (e) => {
+    const files = Array.from(e.target.files || []);
+
+    if (files.length > 5) {
+      setSubmitError("You can select a maximum of 5 gallery photos.");
+      e.target.value = "";
+      return;
+    }
+
+    const invalidFile = files.find((file) => !file.type.startsWith("image/"));
+
+    if (invalidFile) {
+      setSubmitError("Please select valid gallery images.");
+      e.target.value = "";
+      return;
+    }
+
+    setGalleryPhotoFiles(files);
+    setSubmitError("");
+  };
+
+  // Start camera
+  const startCamera = async () => {
+    setCameraError("");
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Camera access is not supported by your browser.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "user",
+        },
+        audio: false,
+      });
+
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+      }
+
+      streamRef.current = stream;
+      setCameraOpen(true);
+    } catch {
+      setCameraError(
+        "Unable to access your camera. Please allow camera permission and try again.",
+      );
+    }
+  };
+
+  // Stop camera
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+
+    setCameraOpen(false);
+  };
+
+  // Capture live selfie
+  const captureSelfie = () => {
+    const video = videoRef.current;
+
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setCameraError("Camera is not ready. Please try again.");
+      return;
+    }
+
+    const canvas = document.createElement("canvas");
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+      setCameraError("Unable to capture selfie. Please try again.");
+      return;
+    }
+
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          setCameraError("Unable to capture selfie. Please try again.");
+          return;
+        }
+
+        const file = new File([blob], `verification-selfie-${Date.now()}.jpg`, {
+          type: "image/jpeg",
+        });
+
+        setSelfieFile(file);
+        setCameraError("");
+        stopCamera();
+      },
+      "image/jpeg",
+      0.9,
+    );
+  };
+
+  // Get current location
   const getCurrentLocation = () => {
     if (!navigator.geolocation) {
       setLocationError("Geolocation is not supported by your browser.");
@@ -108,7 +255,7 @@ export default function RegisterPage() {
       },
       () => {
         setLocationError(
-          "Unable to access location. Please allow location permission."
+          "Unable to access location. Please allow location permission.",
         );
 
         setLocationLoading(false);
@@ -116,7 +263,7 @@ export default function RegisterPage() {
       {
         enableHighAccuracy: true,
         timeout: 10000,
-      }
+      },
     );
   };
 
@@ -142,25 +289,55 @@ export default function RegisterPage() {
       return;
     }
 
-    const {
-      confirmPassword,
-      acceptTerms,
-      ...registrationData
-    } = formData;
+    if (!profilePhotoFile) {
+      setSubmitError("Please select a profile picture.");
+      return;
+    }
+
+    if (!selfieFile) {
+      setSubmitError("Please capture a live verification selfie.");
+      return;
+    }
+
+    if (galleryPhotoFiles.length > 5) {
+      setSubmitError("You can select a maximum of 5 gallery photos.");
+      return;
+    }
+
+    const { confirmPassword, acceptTerms, ...registrationData } = formData;
+
+    const payload = new FormData();
+
+    Object.entries(registrationData).forEach(([key, value]) => {
+      payload.append(key, String(value));
+    });
+
+    payload.set("email", registrationData.email.trim().toLowerCase());
+
+    payload.set("mobileNumber", registrationData.mobileNumber.trim());
+
+    payload.set("latitude", String(Number(registrationData.latitude)));
+    payload.set("longitude", String(Number(registrationData.longitude)));
+
+    // Append profile picture
+    payload.append("profilePhoto", profilePhotoFile);
+
+    // Append gallery photos
+    galleryPhotoFiles.forEach((file) => {
+      payload.append("galleryPhotos", file);
+    });
+
+    // Append verification selfie
+    payload.append("verificationSelfie", selfieFile);
 
     try {
-      const response = await register({
-        ...registrationData,
-        email: registrationData.email.trim().toLowerCase(),
-        mobileNumber: registrationData.mobileNumber.trim(),
-        latitude: Number(registrationData.latitude),
-        longitude: Number(registrationData.longitude),
-      });
+      const response = await register(payload);
 
       setSuccessMessage(
-        response?.message ||
-        "OTP sent successfully. Please check your email."
+        response?.message || "OTP sent successfully. Please check your email.",
       );
+
+      stopCamera();
 
       setShowOtpForm(true);
       setOtp("");
@@ -175,7 +352,7 @@ export default function RegisterPage() {
     } catch (error) {
       setSubmitError(
         error.response?.data?.message ||
-        "Unable to create your account. Please try again."
+          "Unable to create your account. Please try again.",
       );
     }
   };
@@ -198,17 +375,16 @@ export default function RegisterPage() {
         otp: otp.trim(),
       });
 
-      setOtpSuccess(
-        response?.message || "Email verified successfully."
-      );
+      setOtpSuccess(response?.message || "Email verified successfully.");
 
       setShowOtpForm(false);
       setIsEmailVerified(true);
+
       setSuccessMessage("Your email has been verified successfully.");
     } catch (error) {
       setOtpError(
         error.response?.data?.message ||
-        "Invalid or expired OTP. Please try again."
+          "Invalid or expired OTP. Please try again.",
       );
     }
   };
@@ -224,28 +400,26 @@ export default function RegisterPage() {
       });
 
       setOtpSuccess(
-        response?.message || "A new OTP has been sent to your email."
+        response?.message || "A new OTP has been sent to your email.",
       );
 
       setOtp("");
     } catch (error) {
       setOtpError(
         error.response?.data?.message ||
-        "Unable to resend OTP. Please try again."
+          "Unable to resend OTP. Please try again.",
       );
     }
   };
 
   const inputClass =
-  "h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 disabled:opacity-60";
+    "h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 disabled:opacity-60";
 
-  const labelClass =
-    "mb-2 block text-sm font-semibold text-slate-700";
+  const labelClass = "mb-2 block text-sm font-semibold text-slate-700";
 
   return (
     <main className="min-h-dvh w-full bg-linear-to-br from-blue-600 via-indigo-600 to-violet-600 px-0 py-0 sm:px-5 sm:py-5 lg:flex lg:items-center lg:justify-center">
       <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 overflow-hidden border-0 bg-white shadow-xl shadow-slate-900/10 sm:min-h-[calc(100dvh-40px)] sm:rounded-2xl sm:border sm:border-white/30 lg:min-h-170 lg:grid-cols-[0.8fr_1.2fr] lg:rounded-3xl">
-
         {/* Left Side */}
         <div className="relative hidden overflow-hidden bg-linear-to-br from-blue-700 via-indigo-700 to-violet-800 p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-12">
           <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full border-40 border-white/10" />
@@ -292,8 +466,8 @@ export default function RegisterPage() {
             </h1>
 
             <p className="mt-6 max-w-sm text-sm leading-7 text-blue-100">
-              Join a community built around respectful companionship,
-              meaningful experiences and personal safety.
+              Join a community built around respectful companionship, meaningful
+              experiences and personal safety.
             </p>
 
             <div className="mt-10 space-y-5">
@@ -322,7 +496,6 @@ export default function RegisterPage() {
 
         {/* Right Side */}
         <div className="px-5 py-7 sm:px-9 sm:py-9 lg:p-10 xl:p-12">
-
           {/* Mobile Logo */}
           <div className="mb-6 flex items-center justify-center gap-3 lg:hidden">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
@@ -365,7 +538,6 @@ export default function RegisterPage() {
           {/* Registration Form */}
           {!showOtpForm && !isEmailVerified && (
             <form onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
-
               {submitError && (
                 <div
                   className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-600"
@@ -608,9 +780,198 @@ export default function RegisterPage() {
                 )}
 
                 <p className="mt-2 text-xs leading-5 text-slate-400">
-                  Your location is used for relevant local discovery.
-                  Browser permission is required to capture coordinates.
+                  Your location is used for relevant local discovery. Browser
+                  permission is required to capture coordinates.
                 </p>
+              </section>
+
+              <div className="h-px bg-slate-100" />
+
+              {/* Customer Photos and Verification */}
+              <section>
+                <h3 className="mb-4 flex items-center gap-2 text-base font-bold text-slate-900">
+                  <ImagePlus size={19} className="text-blue-600" />
+                  Photos and identity verification
+                </h3>
+
+                <div className="space-y-5">
+                  {/* Profile Picture */}
+                  <div>
+                    <label htmlFor="profilePhoto" className={labelClass}>
+                      Profile picture *
+                    </label>
+
+                    <input
+                      id="profilePhoto"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleProfilePhotoChange}
+                      required
+                      className="block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
+                    />
+
+                    {profilePhotoFile && (
+                      <div className="mt-3 flex items-center gap-3">
+                        <img
+                          src={URL.createObjectURL(profilePhotoFile)}
+                          alt="Profile preview"
+                          className="h-16 w-16 rounded-xl object-cover"
+                        />
+
+                        <span className="text-xs text-slate-500">
+                          {profilePhotoFile.name}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => setProfilePhotoFile(null)}
+                          className="ml-auto rounded-lg p-2 text-red-500 hover:bg-red-50"
+                          aria-label="Remove profile picture"
+                        >
+                          <X size={17} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Gallery Photos */}
+                  <div>
+                    <label htmlFor="galleryPhotos" className={labelClass}>
+                      Gallery photos (maximum 5)
+                    </label>
+
+                    <input
+                      id="galleryPhotos"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      onChange={handleGalleryPhotosChange}
+                      className="block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
+                    />
+
+                    <p className="mt-1 text-xs text-slate-400">
+                      Select up to 5 images.
+                    </p>
+
+                    {galleryPhotoFiles.length > 0 && (
+                      <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5">
+                        {galleryPhotoFiles.map((file, index) => (
+                          <div
+                            key={`${file.name}-${index}`}
+                            className="relative"
+                          >
+                            <img
+                              src={URL.createObjectURL(file)}
+                              alt={`Gallery preview ${index + 1}`}
+                              className="aspect-square w-full rounded-lg object-cover"
+                            />
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGalleryPhotoFiles((prev) =>
+                                  prev.filter(
+                                    (_, fileIndex) => fileIndex !== index,
+                                  ),
+                                )
+                              }
+                              className="absolute -right-2 -top-2 rounded-full bg-white p-1 text-red-500 shadow"
+                              aria-label={`Remove gallery photo ${index + 1}`}
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Live Selfie */}
+                  <div>
+                    <label className={labelClass}>
+                      Live verification selfie *
+                    </label>
+
+                    {selfieFile ? (
+                      <div className="flex items-center gap-3 rounded-xl border border-green-200 bg-green-50 p-3">
+                        <CheckCircle2 size={22} className="text-green-600" />
+
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-green-800">
+                            Selfie captured
+                          </p>
+
+                          <p className="truncate text-xs text-green-700">
+                            {selfieFile.name}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setSelfieFile(null)}
+                          className="rounded-lg p-2 text-red-500 hover:bg-red-100"
+                          aria-label="Remove selfie"
+                        >
+                          <X size={17} />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {!cameraOpen ? (
+                          <button
+                            type="button"
+                            onClick={startCamera}
+                            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700 transition hover:bg-blue-100"
+                          >
+                            <Camera size={18} />
+                            Open camera and capture selfie
+                          </button>
+                        ) : (
+                          <div className="space-y-3">
+                            <video
+                              ref={videoRef}
+                              autoPlay
+                              playsInline
+                              muted
+                              className="max-h-72 w-full rounded-xl bg-slate-900 object-cover"
+                            />
+
+                            <div className="flex gap-3">
+                              <button
+                                type="button"
+                                onClick={captureSelfie}
+                                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white hover:bg-blue-700"
+                              >
+                                <Camera size={17} />
+                                Capture selfie
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={stopCamera}
+                                className="min-h-11 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {cameraError && (
+                          <p className="text-xs text-red-600" role="alert">
+                            {cameraError}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="mt-2 text-xs leading-5 text-slate-400">
+                      Your selfie is collected for identity verification and
+                      should be stored privately. Camera access requires HTTPS
+                      or localhost and your permission.
+                    </p>
+                  </div>
+                </div>
               </section>
 
               <div className="h-px bg-slate-100" />
@@ -645,7 +1006,9 @@ export default function RegisterPage() {
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        aria-label={
+                          showPassword ? "Hide password" : "Show password"
+                        }
                         className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400"
                       >
                         {showPassword ? (
@@ -682,7 +1045,9 @@ export default function RegisterPage() {
                           setShowConfirmPassword(!showConfirmPassword)
                         }
                         aria-label={
-                          showConfirmPassword ? "Hide password" : "Show password"
+                          showConfirmPassword
+                            ? "Hide password"
+                            : "Show password"
                         }
                         className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400"
                       >
@@ -716,7 +1081,8 @@ export default function RegisterPage() {
                   and{" "}
                   <Link href="/privacy" className="font-bold text-blue-600">
                     Privacy Policy
-                  </Link>.
+                  </Link>
+                  .
                 </span>
               </label>
 
@@ -759,7 +1125,6 @@ export default function RegisterPage() {
           {/* OTP Verification Form */}
           {showOtpForm && (
             <form onSubmit={handleVerifyOtp} className="space-y-5 sm:space-y-6">
-
               <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
                 <div className="flex items-start gap-3">
                   <Mail size={20} className="mt-0.5 shrink-0 text-blue-600" />
@@ -816,9 +1181,8 @@ export default function RegisterPage() {
                     maxLength={6}
                     value={otp}
                     onChange={(e) => {
-                      setOtp(
-                        e.target.value.replace(/\D/g, "").slice(0, 6)
-                      );
+                      setOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
+
                       setOtpError("");
                     }}
                     placeholder="Enter OTP"
@@ -865,6 +1229,7 @@ export default function RegisterPage() {
                     size={15}
                     className={isResendingOtp ? "animate-spin" : ""}
                   />
+
                   {isResendingOtp ? "Sending OTP..." : "Resend OTP"}
                 </button>
               </div>
@@ -915,7 +1280,6 @@ export default function RegisterPage() {
               </Link>
             </div>
           )}
-
         </div>
       </div>
     </main>

@@ -18,6 +18,12 @@ enum UserStatus {
   BLOCKED
 }
 
+enum IdentityVerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum Gender {
   MALE
   FEMALE
@@ -83,6 +89,13 @@ model User {
   state       String?
   city        String?
 
+  profilePhoto String?
+  galleryPhotos Json?
+
+  verificationSelfieKey String?
+  verificationStatus    IdentityVerificationStatus @default(PENDING)
+  verifiedAt            DateTime?
+
   companionProfile          CompanionProfile?
   reviewedCompanionProfiles CompanionProfile[] @relation("CompanionProfileReviewer")
 
@@ -110,6 +123,13 @@ model PendingCustomerRegistration {
   longitude   Decimal  @db.Decimal(10, 7)
   state       String
   city        String
+
+    // Customer Photos
+  profilePhoto String?
+  galleryPhotos Json?
+
+  // Identity Verification
+  verificationSelfieKey String?
 
   otpHash       String
   expiresAt     DateTime

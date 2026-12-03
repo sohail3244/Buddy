@@ -57,35 +57,27 @@ export const useLogin = () => {
 };
 
 // Customer Registration
-
-// Customer Registration
 export const useRegister = () => {
   return useMutation({
     mutationFn: async (payload) => {
-      try {
-        console.log("1. Registration started");
-        console.log("2. API URL:", apiClient.defaults.baseURL);
-        console.log("3. Registration Payload:", payload);
+      const isFormData = payload instanceof FormData;
 
-        const response = await apiClient.post(
-          AUTH_ENDPOINTS.register,
-          payload
-        );
+      const { data } = await apiClient.post(
+        AUTH_ENDPOINTS.register,
+        payload,
+        {
+          headers: isFormData
+            ? {
+                "Content-Type": "multipart/form-data",
+              }
+            : undefined,
+        }
+      );
 
-        console.log("4. Registration Response:", response.data);
-
-        return response.data;
-      } catch (error) {
-        console.error("Registration API Error:", error);
-        console.error("Error Response:", error.response?.data);
-        console.error("HTTP Status:", error.response?.status);
-
-        throw error;
-      }
+      return data;
     },
   });
 };
-
 
 // Verify Email OTP
 export const useVerifyEmailOtp = () => {
@@ -130,6 +122,7 @@ export const useLogout = () => {
 
     onSuccess: () => {
       queryClient.setQueryData(AUTH_QUERY_KEY, null);
+
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] === "auth",
       });
@@ -146,10 +139,11 @@ export const useAuth = () => {
   const resendOtp = useResendEmailOtp();
   const logout = useLogout();
 
+  const user = currentUser.data?.data?.user ?? null;
+
   return {
-    user: currentUser.data?.data?.user ?? null,
-    isAuthenticated: Boolean(currentUser.data?.data?.user),
-    isAuthenticated: Boolean(currentUser.data),
+    user,
+    isAuthenticated: Boolean(user),
     isLoading: currentUser.isLoading,
     isFetching: currentUser.isFetching,
     authError: currentUser.error,

@@ -89,8 +89,8 @@ export default function LoginPage() {
 
 
   return (
-    <main className="min-h-[calc(100vh-72px)] bg-slate-50 px-4 py-10 sm:px-6 lg:py-16">
-      <div className="mx-auto grid max-w-6xl overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-xl shadow-slate-200/50 lg:grid-cols-2">
+    <main className="min-h-dvh w-full bg-linear-to-br from-blue-600 via-indigo-600 to-violet-600 px-0 py-0 sm:px-5 sm:py-5 lg:flex lg:items-center lg:justify-center">
+      <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 overflow-hidden border-0 bg-white shadow-xl shadow-slate-900/10 sm:min-h-[calc(100dvh-40px)] sm:rounded-2xl sm:border sm:border-white/30 lg:min-h-170 lg:grid-cols-[0.8fr_1.2fr] lg:rounded-3xl">
 
         {/* Left Side */}
         <div className="relative hidden overflow-hidden bg-linear-to-br from-blue-700 via-indigo-700 to-violet-800 p-12 text-white lg:flex lg:flex-col lg:justify-between">
@@ -148,11 +148,11 @@ export default function LoginPage() {
         </div>
 
         {/* Login Form */}
-        <div className="flex items-center justify-center p-6 sm:p-10 lg:p-14">
+        <div className="flex items-center justify-center px-5 py-5 sm:px-8 sm:py-7 lg:p-12 xl:p-14">
           <div className="w-full max-w-md">
 
             {/* Heading */}
-            <div className="mb-8 text-center lg:text-left">
+            <div className="mb-5 text-center lg:mb-7 lg:text-left">
               <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 lg:hidden">
                 <Heart size={28} />
               </div>
@@ -171,7 +171,7 @@ export default function LoginPage() {
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
 
               {/* Email */}
               <div>
@@ -315,7 +315,7 @@ export default function LoginPage() {
             </p>
 
             {/* Terms */}
-            <p className="mt-8 text-center text-xs leading-6 text-slate-400">
+            <p className="mt-5 text-center text-xs leading-5 text-slate-400 sm:mt-7 sm:leading-6">
               By continuing, you agree to our{" "}
               <Link
                 href="/terms"

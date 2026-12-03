@@ -159,7 +159,7 @@ export default function RegisterPage() {
 
       setSuccessMessage(
         response?.message ||
-          "OTP sent successfully. Please check your email."
+        "OTP sent successfully. Please check your email."
       );
 
       setShowOtpForm(true);
@@ -175,7 +175,7 @@ export default function RegisterPage() {
     } catch (error) {
       setSubmitError(
         error.response?.data?.message ||
-          "Unable to create your account. Please try again."
+        "Unable to create your account. Please try again."
       );
     }
   };
@@ -208,7 +208,7 @@ export default function RegisterPage() {
     } catch (error) {
       setOtpError(
         error.response?.data?.message ||
-          "Invalid or expired OTP. Please try again."
+        "Invalid or expired OTP. Please try again."
       );
     }
   };
@@ -231,20 +231,20 @@ export default function RegisterPage() {
     } catch (error) {
       setOtpError(
         error.response?.data?.message ||
-          "Unable to resend OTP. Please try again."
+        "Unable to resend OTP. Please try again."
       );
     }
   };
 
   const inputClass =
-    "h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10";
+  "h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 disabled:opacity-60";
 
   const labelClass =
     "mb-2 block text-sm font-semibold text-slate-700";
 
   return (
-    <main className="min-h-[calc(100vh-72px)] bg-slate-50 px-4 py-10 sm:px-6 lg:py-14">
-      <div className="mx-auto grid max-w-6xl overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-xl shadow-slate-200/50 lg:grid-cols-[0.8fr_1.2fr]">
+    <main className="min-h-dvh w-full bg-linear-to-br from-blue-600 via-indigo-600 to-violet-600 px-0 py-0 sm:px-5 sm:py-5 lg:flex lg:items-center lg:justify-center">
+      <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 overflow-hidden border-0 bg-white shadow-xl shadow-slate-900/10 sm:min-h-[calc(100dvh-40px)] sm:rounded-2xl sm:border sm:border-white/30 lg:min-h-170 lg:grid-cols-[0.8fr_1.2fr] lg:rounded-3xl">
 
         {/* Left Side */}
         <div className="relative hidden overflow-hidden bg-linear-to-br from-blue-700 via-indigo-700 to-violet-800 p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-12">
@@ -321,12 +321,12 @@ export default function RegisterPage() {
         </div>
 
         {/* Right Side */}
-        <div className="p-5 sm:p-9 lg:p-10 xl:p-12">
+        <div className="px-5 py-7 sm:px-9 sm:py-9 lg:p-10 xl:p-12">
 
           {/* Mobile Logo */}
-          <div className="mb-6 flex items-center gap-3 lg:hidden">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-              <Heart size={24} />
+          <div className="mb-6 flex items-center justify-center gap-3 lg:hidden">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+              <Heart size={28} />
             </div>
 
             <span className="text-xl font-extrabold text-slate-900">
@@ -364,7 +364,7 @@ export default function RegisterPage() {
 
           {/* Registration Form */}
           {!showOtpForm && !isEmailVerified && (
-            <form onSubmit={handleSubmit} className="space-y-6">
+            <form onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
 
               {submitError && (
                 <div
@@ -758,7 +758,7 @@ export default function RegisterPage() {
 
           {/* OTP Verification Form */}
           {showOtpForm && (
-            <form onSubmit={handleVerifyOtp} className="space-y-6">
+            <form onSubmit={handleVerifyOtp} className="space-y-5 sm:space-y-6">
 
               <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
                 <div className="flex items-start gap-3">

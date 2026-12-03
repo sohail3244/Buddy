@@ -102,6 +102,12 @@ const getMe = async (userId) => {
       lastLoginAt: true,
       createdAt: true,
       updatedAt: true,
+
+      companionProfile: {
+        select: {
+          profilePhoto: true,
+        },
+      },
     },
   });
 

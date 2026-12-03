@@ -8,8 +8,11 @@ import {
   UserRound,
   Menu,
   X,
+  Heart,
 } from "lucide-react";
 import { useState } from "react";
+import { useAuth } from "@/hooks/useAuth";
+import { AuroraText } from "../ui/aurora-text";
 
 const navigation = [
   { label: "Home", href: "/buddy" },
@@ -22,50 +25,52 @@ export default function BuddyHeader() {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const { user } = useAuth();
+  const profilePhoto = user?.companionProfile?.profilePhoto;
+  const userName = user?.name || "Buddy";
+
   return (
     <header className="sticky top-0 z-40 w-full border-b border-slate-200/70 bg-white/95 backdrop-blur-xl">
       <div className="mx-auto flex h-17 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
 
         {/* Mobile Header */}
         <div className="flex w-full items-center justify-between md:hidden">
-
-          <button
-            type="button"
-            onClick={() => router.back()}
-            aria-label="Go back"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100"
-          >
-            <ArrowLeft size={22} />
-          </button>
-
-          <Link href="/buddy" className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-lg font-bold text-white">
-              B
+          <Link href="/buddy" className="flex min-w-0 items-center gap-2">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pink-600 text-white">
+              <Heart size={23} fill="white" />
             </div>
-            <span className="text-xl font-bold tracking-tight text-slate-900">
-              Buddy
+
+            <span className="truncate text-xl font-bold tracking-tight text-slate-900">
+              <AuroraText>{userName}</AuroraText>
             </span>
           </Link>
 
           <Link
             href="/buddy/profile"
             aria-label="My profile"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition hover:bg-blue-50 hover:text-blue-600"
+            className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-slate-100 text-slate-600 transition hover:bg-blue-50 hover:text-blue-600"
           >
-            <UserRound size={21} />
+            {profilePhoto ? (
+              <img
+                src={profilePhoto}
+                alt="Profile"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <UserRound size={21} />
+            )}
           </Link>
         </div>
 
         {/* Desktop Header */}
         <div className="hidden w-full items-center justify-between md:flex">
-
           <Link href="/buddy" className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-xl font-bold text-white">
-              B
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-pink-600 text-white">
+              <Heart size={24} fill="white" />
             </div>
 
             <span className="text-2xl font-bold tracking-tight text-slate-900">
-              Buddy
+              <AuroraText>{userName}</AuroraText>
             </span>
           </Link>
 
@@ -83,10 +88,18 @@ export default function BuddyHeader() {
 
           <Link
             href="/buddy/profile"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-blue-200 hover:text-blue-600"
             aria-label="My profile"
+            className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-blue-200 hover:text-blue-600"
           >
-            <UserRound size={20} />
+            {profilePhoto ? (
+              <img
+                src={profilePhoto}
+                alt="Profile"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <UserRound size={20} />
+            )}
           </Link>
         </div>
       </div>

@@ -26,10 +26,12 @@ import {
   Languages,
   Sparkles,
   AlertCircle,
+  LogOut,
 } from "lucide-react";
 
 import { useAuth } from "@/hooks/useAuth";
 import { useMyCompanionProfile } from "@/hooks/useCompanion";
+import { useRouter } from "next/navigation";
 
 // ============================================
 // HELPERS
@@ -501,13 +503,29 @@ function CompanionProfileSection({
 // ============================================
 
 export default function ProfilePage() {
+  const router = useRouter();
+
   const {
     user,
     isLoading,
     authError,
     isAuthenticated,
     refetchUser,
+    logout,
+    isLoggingOut,
   } = useAuth();
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      router.replace("/login");
+    } catch (error) {
+      console.error(
+        "Logout Error:",
+        error.response?.data?.message || error.message
+      );
+    }
+  };
 
   const {
     data: companionResponse,
@@ -854,6 +872,43 @@ export default function ProfilePage() {
             </p>
           </div>
         </div>
+
+{/* Logout Section */}
+<section className="mt-6 overflow-hidden rounded-2xl border border-red-100 bg-white shadow-sm">
+  <div className="p-5 sm:p-6">
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h3 className="font-bold text-slate-900">
+          Sign Out
+        </h3>
+
+        <p className="mt-1 text-sm text-slate-500">
+          Logout from your Buddy account on this device.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={handleLogout}
+        disabled={isLoggingOut}
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-6 py-3 text-sm font-bold text-red-600 transition hover:border-red-300 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+      >
+        {isLoggingOut ? (
+          <>
+            <Loader2 size={18} className="animate-spin" />
+            Logging Out...
+          </>
+        ) : (
+          <>
+            <LogOut size={18} />
+            Logout
+          </>
+        )}
+      </button>
+    </div>
+  </div>
+</section>
+
       </div>
     </main>
   );

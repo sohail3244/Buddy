@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { useLogin } from "@/hooks/useAuth";
+import apiClient from "@/lib/apiClient";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -47,6 +48,7 @@ export default function LoginPage() {
     }
   };
 
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -57,14 +59,34 @@ export default function LoginPage() {
         password: formData.password,
       });
 
-      router.replace("/dashboard");
+      // Fetch the authenticated user's details.
+      const { data } = await apiClient.get("/auth/me");
+
+      const user =
+        data?.data?.user ||
+        data?.user ||
+        data?.data;
+
+      if (user?.role === "SUPER_ADMIN") {
+        router.replace("/dashboard");
+        return;
+      }
+
+      if (user?.role === "CUSTOMER") {
+        router.replace("/buddy");
+        return;
+      }
+
+      setError("Your account does not have a valid role.");
     } catch (error) {
       setError(
         error.response?.data?.message ||
-          "Invalid email or password. Please try again."
+        error.message ||
+        "Invalid email or password. Please try again."
       );
     }
   };
+
 
   return (
     <main className="min-h-[calc(100vh-72px)] bg-slate-50 px-4 py-10 sm:px-6 lg:py-16">

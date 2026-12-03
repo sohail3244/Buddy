@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -9,6 +8,7 @@ import {
   useUpdateCompanionProfile,
   useSubmitCompanionProfile,
   useMyCompanionProfile,
+  useUploadCompanionImages,
 } from "@/hooks/useCompanion";
 
 import {
@@ -63,6 +63,9 @@ const GENDER_OPTIONS = [
     label: "Prefer not to say",
   },
 ];
+
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
+const MAX_GALLERY_IMAGES = 5;
 
 const DEFAULT_FORM = {
   displayName: "",
@@ -129,14 +132,34 @@ const normalizeProfile = (profile) => ({
 });
 
 const getErrorMessage = (error, fallback) => {
-  return error?.response?.data?.message || fallback;
+  return error?.response?.data?.message || error?.message || fallback;
+};
+
+const validateImageFiles = (files) => {
+  const invalidFile = files.find((file) => {
+    return (
+      !file.type.startsWith("image/") ||
+      file.size > MAX_FILE_SIZE
+    );
+  });
+
+  if (invalidFile) {
+    return "Please select valid image files smaller than 5 MB.";
+  }
+
+  return null;
 };
 
 // ============================================
 // REUSABLE COMPONENTS
 // ============================================
 
-function SectionHeading({ icon: Icon, title, description, color = "blue" }) {
+function SectionHeading({
+  icon: Icon,
+  title,
+  description,
+  color = "blue",
+}) {
   const colorClasses = {
     blue: "bg-blue-50 text-blue-600",
     purple: "bg-purple-50 text-purple-600",
@@ -149,9 +172,7 @@ function SectionHeading({ icon: Icon, title, description, color = "blue" }) {
   return (
     <div className="mb-6 flex items-center gap-3">
       <div
-        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
-          colorClasses[color]
-        }`}
+        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${colorClasses[color]}`}
       >
         <Icon size={21} />
       </div>
@@ -216,11 +237,11 @@ export default function CompanionForm() {
   const createProfile = useCreateCompanionProfile();
   const updateProfile = useUpdateCompanionProfile();
   const submitProfile = useSubmitCompanionProfile();
+  const uploadImages = useUploadCompanionImages();
 
   // Form state
   const [formData, setFormData] = useState(DEFAULT_FORM);
 
-  const [galleryInput, setGalleryInput] = useState("");
   const [languageInput, setLanguageInput] = useState("");
   const [interestInput, setInterestInput] = useState("");
 
@@ -238,8 +259,9 @@ export default function CompanionForm() {
     createProfile.isPending || updateProfile.isPending;
 
   const isSubmitting = submitProfile.isPending;
+  const isUploading = uploadImages.isPending;
 
-  const isBusy = isSaving || isSubmitting;
+  const isBusy = isSaving || isSubmitting || isUploading;
 
   // ============================================
   // LOAD EXISTING PROFILE
@@ -320,23 +342,115 @@ export default function CompanionForm() {
   };
 
   // ============================================
-  // GALLERY HANDLER
+  // IMAGE UPLOAD HANDLERS
   // ============================================
 
-  const addGalleryImage = () => {
-    const url = galleryInput.trim();
+  const handleProfilePhotoUpload = async (event) => {
+    const file = event.target.files?.[0];
 
-    if (!url) return;
+    event.target.value = "";
 
-    try {
-      new URL(url);
-    } catch {
-      setError("Please enter a valid gallery image URL.");
+    if (!file) return;
+
+    const validationError = validateImageFiles([file]);
+
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
-    addItem("gallery", url);
-    setGalleryInput("");
+    setError("");
+    setSuccess("");
+
+    try {
+      const response = await uploadImages.mutateAsync([file]);
+
+      const uploadedImage = response?.data?.images?.[0];
+
+      if (!uploadedImage?.url) {
+        throw new Error("Image URL was not returned.");
+      }
+
+      updateField("profilePhoto", uploadedImage.url);
+
+      setSuccess("Profile photo uploaded successfully.");
+    } catch (err) {
+      setError(
+        getErrorMessage(
+          err,
+          "Unable to upload profile photo."
+        )
+      );
+    }
+  };
+
+  const handleGalleryUpload = async (event) => {
+    const files = Array.from(event.target.files || []);
+
+    event.target.value = "";
+
+    if (!files.length) return;
+
+    const remainingSlots =
+      MAX_GALLERY_IMAGES - formData.gallery.length;
+
+    if (remainingSlots <= 0) {
+      setError("Maximum 5 gallery images are allowed.");
+      return;
+    }
+
+    if (files.length > remainingSlots) {
+      setError(
+        `You can upload only ${remainingSlots} more image(s).`
+      );
+      return;
+    }
+
+    const validationError = validateImageFiles(files);
+
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+
+    try {
+      const response = await uploadImages.mutateAsync(files);
+
+      const uploadedImages = response?.data?.images || [];
+
+      const uploadedUrls = uploadedImages
+        .map((image) => image.url)
+        .filter(Boolean);
+
+      if (uploadedUrls.length !== files.length) {
+        throw new Error("Some images could not be uploaded.");
+      }
+
+      updateField("gallery", [
+        ...formData.gallery,
+        ...uploadedUrls,
+      ]);
+
+      setSuccess("Gallery images uploaded successfully.");
+    } catch (err) {
+      setError(
+        getErrorMessage(
+          err,
+          "Unable to upload gallery images."
+        )
+      );
+    }
+  };
+
+  const removeProfilePhoto = () => {
+    updateField("profilePhoto", "");
+  };
+
+  const removeGalleryImage = (index) => {
+    removeItem("gallery", index);
   };
 
   // ============================================
@@ -360,14 +474,7 @@ export default function CompanionForm() {
     }
 
     if (!formData.profilePhoto.trim()) {
-      setError("Profile photo URL is required.");
-      return false;
-    }
-
-    try {
-      new URL(formData.profilePhoto);
-    } catch {
-      setError("Please enter a valid profile photo URL.");
+      setError("Please upload a profile photo.");
       return false;
     }
 
@@ -428,7 +535,7 @@ export default function CompanionForm() {
       displayName: formData.displayName.trim(),
       bio: formData.bio.trim(),
       gender: formData.gender,
-      profilePhoto: formData.profilePhoto.trim(),
+      profilePhoto: formData.profilePhoto,
       gallery: formData.gallery,
       languages: formData.languages,
       interests: formData.interests,
@@ -492,6 +599,7 @@ export default function CompanionForm() {
       const response = await submitProfile.mutateAsync();
 
       setProfileStatus("PENDING");
+
       setSuccess(
         response?.message ||
           "Your profile has been submitted for admin approval."
@@ -542,9 +650,11 @@ export default function CompanionForm() {
   // RESTRICT NON-EDITABLE STATUS
   // ============================================
 
-  const isLocked = ["PENDING", "APPROVED", "SUSPENDED"].includes(
-    profileStatus
-  );
+  const isLocked = [
+    "PENDING",
+    "APPROVED",
+    "SUSPENDED",
+  ].includes(profileStatus);
 
   // ============================================
   // PROFILE PREVIEW
@@ -634,9 +744,9 @@ export default function CompanionForm() {
             </h4>
 
             <div className="flex flex-wrap gap-2">
-              {previewData.languages.map((item) => (
+              {previewData.languages.map((item, index) => (
                 <span
-                  key={item}
+                  key={`${item}-${index}`}
                   className="rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700"
                 >
                   {item}
@@ -651,9 +761,9 @@ export default function CompanionForm() {
             </h4>
 
             <div className="flex flex-wrap gap-2">
-              {previewData.interests.map((item) => (
+              {previewData.interests.map((item, index) => (
                 <span
-                  key={item}
+                  key={`${item}-${index}`}
                   className="rounded-full bg-pink-50 px-3 py-2 text-xs font-semibold text-pink-700"
                 >
                   {item}
@@ -1031,102 +1141,179 @@ export default function CompanionForm() {
                   </div>
                 </section>
 
-                {/* Profile Photos */}
+                {/* Profile Photos - ImageKit */}
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                   <SectionHeading
                     icon={Camera}
                     title="Profile Photos"
-                    description="Add your profile picture and gallery images."
+                    description="Upload your profile picture and gallery images."
                     color="purple"
                   />
 
-                  <div className="space-y-5">
+                  <div className="space-y-6">
+
+                    {/* Profile Photo */}
                     <div>
                       <label className={labelClass}>
-                        Profile Photo URL <span className="text-red-500">*</span>
+                        Profile Photo <span className="text-red-500">*</span>
                       </label>
 
-                      <input
-                        type="url"
-                        value={formData.profilePhoto}
-                        onChange={(e) =>
-                          updateField("profilePhoto", e.target.value)
-                        }
-                        placeholder="https://example.com/profile.jpg"
-                        className={inputClass}
-                        required
-                        disabled={isBusy}
-                      />
-
-                      {formData.profilePhoto && (
-                        <div className="mt-3 flex items-center gap-3">
-                          <img
-                            src={formData.profilePhoto}
-                            alt="Profile preview"
-                            className="h-16 w-16 rounded-xl border border-slate-200 object-cover"
-                          />
-
-                          <span className="text-xs text-slate-500">
-                            Profile photo preview
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>
-                        Gallery Image URLs
-                      </label>
-
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <input
-                          type="url"
-                          value={galleryInput}
-                          onChange={(e) =>
-                            setGalleryInput(e.target.value)
-                          }
-                          placeholder="https://example.com/photo.jpg"
-                          className={inputClass}
-                          disabled={isBusy}
-                        />
-
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={addGalleryImage}
-                          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
-                        >
-                          <ImagePlus size={17} />
-                          Add Image
-                        </button>
-                      </div>
-
-                      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                        {formData.gallery.map((image, index) => (
-                          <div
-                            key={`${image}-${index}`}
-                            className="relative"
-                          >
+                      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                        {formData.profilePhoto ? (
+                          <div className="relative h-28 w-28 shrink-0">
                             <img
-                              src={image}
-                              alt={`Gallery ${index + 1}`}
-                              className="h-28 w-full rounded-xl border border-slate-200 object-cover"
+                              src={formData.profilePhoto}
+                              alt="Profile preview"
+                              className="h-28 w-28 rounded-2xl border border-slate-200 object-cover"
                             />
 
                             <button
                               type="button"
+                              onClick={removeProfilePhoto}
                               disabled={isBusy}
-                              onClick={() =>
-                                removeItem("gallery", index)
-                              }
-                              className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-white text-red-500 shadow"
-                              aria-label="Remove image"
+                              className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full bg-red-500 text-white shadow"
+                              aria-label="Remove profile photo"
                             >
                               <X size={15} />
                             </button>
                           </div>
-                        ))}
+                        ) : (
+                          <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 text-slate-400">
+                            <Camera size={30} />
+                          </div>
+                        )}
+
+                        <div className="flex-1">
+                          <label
+                            className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 ${
+                              isBusy
+                                ? "pointer-events-none opacity-50"
+                                : ""
+                            }`}
+                          >
+                            {isUploading ? (
+                              <>
+                                <Loader2
+                                  size={17}
+                                  className="animate-spin"
+                                />
+                                Uploading...
+                              </>
+                            ) : (
+                              <>
+                                <Camera size={17} />
+                                {formData.profilePhoto
+                                  ? "Change Photo"
+                                  : "Upload Photo"}
+                              </>
+                            )}
+
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              className="hidden"
+                              onChange={handleProfilePhotoUpload}
+                              disabled={isBusy}
+                            />
+                          </label>
+
+                          <p className="mt-2 text-xs leading-5 text-slate-500">
+                            JPG, PNG or WEBP. Maximum file size: 5 MB.
+                          </p>
+                        </div>
                       </div>
+                    </div>
+
+                    <div className="border-t border-slate-100" />
+
+                    {/* Gallery Images */}
+                    <div>
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <label className={labelClass}>
+                          Gallery Images
+                        </label>
+
+                        <span className="text-xs font-medium text-slate-400">
+                          {formData.gallery.length}/{MAX_GALLERY_IMAGES} images
+                        </span>
+                      </div>
+
+                      <label
+                        className={`flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center transition hover:border-blue-400 hover:bg-blue-50 ${
+                          isBusy ||
+                          formData.gallery.length >= MAX_GALLERY_IMAGES
+                            ? "pointer-events-none opacity-50"
+                            : ""
+                        }`}
+                      >
+                        {isUploading ? (
+                          <Loader2
+                            size={26}
+                            className="animate-spin text-blue-600"
+                          />
+                        ) : (
+                          <ImagePlus
+                            size={26}
+                            className="text-blue-600"
+                          />
+                        )}
+
+                        <span className="mt-2 text-sm font-semibold text-slate-700">
+                          {isUploading
+                            ? "Uploading images..."
+                            : "Click to upload gallery images"}
+                        </span>
+
+                        <span className="mt-1 text-xs text-slate-400">
+                          Select up to {MAX_GALLERY_IMAGES - formData.gallery.length} more image(s)
+                        </span>
+
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          multiple
+                          className="hidden"
+                          onChange={handleGalleryUpload}
+                          disabled={
+                            isBusy ||
+                            formData.gallery.length >= MAX_GALLERY_IMAGES
+                          }
+                        />
+                      </label>
+
+                      {formData.gallery.length > 0 && (
+                        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                          {formData.gallery.map((image, index) => (
+                            <div
+                              key={`${image}-${index}`}
+                              className="relative"
+                            >
+                              <img
+                                src={image}
+                                alt={`Gallery ${index + 1}`}
+                                className="h-28 w-full rounded-xl border border-slate-200 object-cover"
+                              />
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  removeGalleryImage(index)
+                                }
+                                className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-white text-red-500 shadow"
+                                aria-label="Remove gallery image"
+                              >
+                                <X size={15} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <p className="mt-3 text-xs text-slate-400">
+                        You can upload a maximum of 5 gallery images.
+                        Each image must be smaller than 5 MB.
+                      </p>
                     </div>
                   </div>
                 </section>
@@ -1423,7 +1610,15 @@ export default function CompanionForm() {
                     disabled={isBusy}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-8 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {isSaving ? (
+                    {isUploading ? (
+                      <>
+                        <Loader2
+                          size={18}
+                          className="animate-spin"
+                        />
+                        Uploading Images...
+                      </>
+                    ) : isSaving ? (
                       <>
                         <Loader2
                           size={18}
@@ -1447,7 +1642,7 @@ export default function CompanionForm() {
           </>
         )}
 
-        {/* Preview is rendered below the form */}
+        {/* Draft Notice */}
         {!showPreview && profileStatus === "DRAFT" && (
           <div className="mt-6 flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50 p-4">
             <Clock

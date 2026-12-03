@@ -42,7 +42,7 @@ export default function Header() {
 
           <div className="leading-tight">
             <span className="block text-xl font-extrabold tracking-tight text-slate-900">
-              Rental<span className="text-blue-600">GF</span>
+              Buddy<span className="text-blue-600">GF</span>
               <span className="text-violet-600">BF</span>
             </span>
             <span className="text-[10px] font-medium tracking-wider text-slate-500">

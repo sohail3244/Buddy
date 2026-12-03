@@ -14,6 +14,9 @@ import {
   getPublicCompanionFiltersList,
 } from "../controllers/companion.controller.js";
 
+import { uploadCompanionImages } from "../controllers/image.controller.js";
+import upload from "../middleware/upload.middleware.js";
+
 import {
   createCompanionSchema,
   updateCompanionSchema,
@@ -39,7 +42,6 @@ const router = Router();
 // AUTHORIZATION MIDDLEWARE
 // ============================================
 
-// Super Admin authorization middleware
 const superAdminOnly = (req, res, next) => {
   if (!req.user || req.user.role !== "SUPER_ADMIN") {
     return res.status(403).json({
@@ -51,7 +53,6 @@ const superAdminOnly = (req, res, next) => {
   next();
 };
 
-// Customer authorization middleware
 const customerOnly = (req, res, next) => {
   if (!req.user || req.user.role !== "CUSTOMER") {
     return res.status(403).json({
@@ -65,18 +66,13 @@ const customerOnly = (req, res, next) => {
 
 // ============================================
 // PUBLIC COMPANION ROUTES
-// Optional authentication
 // ============================================
 
-// GET /companions/filters
 router.get(
   "/filters",
   getPublicCompanionFiltersList
 );
 
-// GET /companions
-// Guests can browse all approved profiles.
-// Logged-in customers will not see their own profile.
 router.get(
   "/",
   optionalAuthMiddleware,
@@ -86,10 +82,18 @@ router.get(
 
 // ============================================
 // CUSTOMER COMPANION ROUTES
-// Authentication required
 // ============================================
 
-// POST /companions/profile
+// Upload companion images to ImageKit
+router.post(
+  "/upload-images",
+  authMiddleware,
+  customerOnly,
+  upload.array("images", 6),
+  uploadCompanionImages
+);
+
+// Create companion profile
 router.post(
   "/profile",
   authMiddleware,
@@ -98,7 +102,7 @@ router.post(
   createCompanionProfile
 );
 
-// GET /companions/my-profile
+// Get my companion profile
 router.get(
   "/my-profile",
   authMiddleware,
@@ -106,7 +110,7 @@ router.get(
   getMyCompanionProfile
 );
 
-// PUT /companions/my-profile
+// Update companion profile
 router.put(
   "/my-profile",
   authMiddleware,
@@ -115,7 +119,7 @@ router.put(
   updateCompanionProfile
 );
 
-// POST /companions/submit
+// Submit companion profile
 router.post(
   "/submit",
   authMiddleware,
@@ -125,10 +129,8 @@ router.post(
 
 // ============================================
 // ADMIN COMPANION ROUTES
-// Super Admin only
 // ============================================
 
-// GET /companions/admin/all
 router.get(
   "/admin/all",
   authMiddleware,
@@ -137,7 +139,6 @@ router.get(
   getAllCompanionProfiles
 );
 
-// GET /companions/admin/:id
 router.get(
   "/admin/:id",
   authMiddleware,
@@ -145,7 +146,6 @@ router.get(
   getCompanionProfileById
 );
 
-// PATCH /companions/admin/:id/status
 router.patch(
   "/admin/:id/status",
   authMiddleware,
@@ -156,12 +156,8 @@ router.patch(
 
 // ============================================
 // PUBLIC COMPANION DETAIL ROUTE
-// Keep this route at the end
 // ============================================
 
-// GET /companions/:id
-// Guests can view approved profiles.
-// Logged-in customers cannot view their own public profile.
 router.get(
   "/:id",
   optionalAuthMiddleware,

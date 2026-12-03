@@ -69,6 +69,8 @@ export const COMPANION_ENDPOINTS = {
 
   submitProfile: "/companions/submit",
 
+  uploadImages: "/companions/upload-images",
+
   adminList: "/companions/admin/all",
 
   adminDetail: (id) => `/companions/admin/${id}`,
@@ -117,6 +119,7 @@ export const useCreateCompanionProfile = () => {
         queryClient.invalidateQueries({
           queryKey: COMPANION_QUERY_KEYS.myProfile(),
         }),
+
         queryClient.invalidateQueries({
           queryKey: COMPANION_QUERY_KEYS.all,
         }),
@@ -144,6 +147,7 @@ export const useUpdateCompanionProfile = () => {
         queryClient.invalidateQueries({
           queryKey: COMPANION_QUERY_KEYS.myProfile(),
         }),
+
         queryClient.invalidateQueries({
           queryKey: COMPANION_QUERY_KEYS.all,
         }),
@@ -170,6 +174,7 @@ export const useSubmitCompanionProfile = () => {
         queryClient.invalidateQueries({
           queryKey: COMPANION_QUERY_KEYS.myProfile(),
         }),
+
         queryClient.invalidateQueries({
           queryKey: COMPANION_QUERY_KEYS.all,
         }),
@@ -179,11 +184,38 @@ export const useSubmitCompanionProfile = () => {
 };
 
 // ============================================
+// IMAGEKIT IMAGE UPLOAD
+// ============================================
+
+export const useUploadCompanionImages = () => {
+  return useMutation({
+    mutationFn: async (files) => {
+      if (!Array.isArray(files) || files.length === 0) {
+        throw new Error("Please select at least one image.");
+      }
+
+      const formData = new FormData();
+
+      files.forEach((file) => {
+        formData.append("images", file);
+      });
+
+      const { data } = await apiClient.post(
+        COMPANION_ENDPOINTS.uploadImages,
+        formData
+      );
+
+      return data;
+    },
+  });
+};
+
+// ============================================
 // PUBLIC APIs
 // ============================================
 
 // Get Public Companion Filters
-export const usePublicCompanionFilters = () => {
+export const usePublicCompanionFilters = (options = {}) => {
   return useQuery({
     queryKey: COMPANION_QUERY_KEYS.filters(),
 
@@ -196,6 +228,7 @@ export const usePublicCompanionFilters = () => {
     },
 
     staleTime: 5 * 60 * 1000,
+    ...options,
   });
 };
 
@@ -300,11 +333,13 @@ export const useUpdateCompanionProfileStatus = () => {
         queryClient.invalidateQueries({
           queryKey: COMPANION_QUERY_KEYS.adminList(),
         }),
+
         queryClient.invalidateQueries({
           queryKey: COMPANION_QUERY_KEYS.adminDetail(
             variables.id
           ),
         }),
+
         queryClient.invalidateQueries({
           queryKey: COMPANION_QUERY_KEYS.all,
         }),

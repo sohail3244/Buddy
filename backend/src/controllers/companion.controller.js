@@ -82,7 +82,6 @@ export const submitCompanionProfile = async (req, res) => {
   }
 };
 
-
 // GET /companions/admin/all
 export const getAllCompanionProfiles = async (req, res) => {
   try {
@@ -104,7 +103,7 @@ export const getAllCompanionProfiles = async (req, res) => {
 export const getCompanionProfileById = async (req, res) => {
   try {
     const profile = await CompanionService.getCompanionProfileById(
-      req.params.id
+      req.validatedParams?.id || req.params.id
     );
 
     return res.status(200).json({
@@ -122,7 +121,7 @@ export const updateCompanionProfileStatus = async (req, res) => {
   try {
     const profile =
       await CompanionService.updateCompanionProfileStatus(
-        req.params.id,
+        req.validatedParams?.id || req.params.id,
         req.user.id,
         req.body
       );
@@ -137,6 +136,7 @@ export const updateCompanionProfileStatus = async (req, res) => {
   }
 };
 
+// GET /companions
 export const getPublicCompanions = async (req, res, next) => {
   try {
     const result = await CompanionService.getPublicCompanionProfiles(
@@ -155,6 +155,7 @@ export const getPublicCompanions = async (req, res, next) => {
   }
 };
 
+// GET /companions/:id
 export const getPublicCompanionById = async (req, res, next) => {
   try {
     const profile = await CompanionService.getPublicCompanionProfileById(
@@ -172,6 +173,7 @@ export const getPublicCompanionById = async (req, res, next) => {
   }
 };
 
+// GET /companions/filters
 export const getPublicCompanionFiltersList = async (req, res, next) => {
   try {
     const filters = await CompanionService.getPublicCompanionFilters();

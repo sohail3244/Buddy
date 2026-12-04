@@ -80,7 +80,7 @@ export default function BuddyHomePage() {
 
       const matchesGender =
         selectedGender === "ALL" ||
-        companion.gender === selectedGender;
+        (companion.user?.gender || companion.gender) === selectedGender;
 
       const matchesActivity =
         selectedActivity === "ALL" ||
@@ -337,30 +337,42 @@ export default function BuddyHomePage() {
 }
 
 
+
 function CompanionCard({ companion }) {
+  const user = companion.user || {};
+
   const activities = Array.isArray(companion.activities)
     ? companion.activities
     : [];
 
-  const location =
-    [companion.city, companion.state].filter(Boolean).join(", ") ||
-    "Location not specified";
+  const displayName = user.name || companion.displayName || "Companion";
 
-  const genderLabel = companion.gender
-    ? companion.gender.replaceAll("_", " ").toLowerCase()
+  const profilePhoto =
+    user.profilePhoto || companion.profilePhoto || null;
+
+  const location =
+    [user.city || companion.city, user.state || companion.state]
+      .filter(Boolean)
+      .join(", ") || "Location not specified";
+
+  const gender = user.gender || companion.gender;
+
+  const genderLabel = gender
+    ? gender.replaceAll("_", " ").toLowerCase()
     : null;
 
   return (
     <article className="group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-blue-200 hover:shadow-lg">
+
       {/* Profile Image */}
       <Link
         href={`/buddy/${companion.id}`}
         className="relative block aspect-5/4 overflow-hidden bg-slate-100"
       >
-        {companion.profilePhoto ? (
+        {profilePhoto ? (
           <img
-            src={companion.profilePhoto}
-            alt={companion.displayName || "Companion"}
+            src={profilePhoto}
+            alt={displayName}
             loading="lazy"
             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
@@ -374,13 +386,11 @@ function CompanionCard({ companion }) {
           </div>
         )}
 
-        {/* Available Badge */}
         <div className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/95 px-2 py-1 text-[10px] font-bold text-emerald-700 shadow-sm">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
           Available
         </div>
 
-        {/* Gender Badge */}
         {genderLabel && (
           <span className="absolute right-2 top-2 rounded-full bg-slate-900/50 px-2 py-1 text-[10px] font-semibold capitalize text-white backdrop-blur-sm">
             {genderLabel}
@@ -392,7 +402,7 @@ function CompanionCard({ companion }) {
       <div className="flex flex-1 flex-col p-2.5 sm:p-3">
         <div className="flex min-w-0 items-start justify-between gap-1">
           <h3 className="truncate text-sm font-bold text-slate-900 sm:text-base">
-            {companion.displayName || "Companion"}
+            {displayName}
           </h3>
 
           <div className="flex shrink-0 items-center gap-0.5 text-xs font-bold text-blue-700">
@@ -430,7 +440,6 @@ function CompanionCard({ companion }) {
           )}
         </div>
 
-        {/* Price Label */}
         <p className="mt-2 text-[10px] text-slate-400">
           Per hour
         </p>
@@ -447,4 +456,5 @@ function CompanionCard({ companion }) {
     </article>
   );
 }
+
 

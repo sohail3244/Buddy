@@ -26,7 +26,7 @@ export default function BuddyHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const { user } = useAuth();
-  const profilePhoto = user?.companionProfile?.profilePhoto;
+  const profilePhoto = user?.profilePhoto;
   const userName = user?.name || "Buddy";
 
   return (

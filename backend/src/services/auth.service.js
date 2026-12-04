@@ -21,6 +21,8 @@ const generateAccessToken = (user) => {
   );
 };
 
+
+
 const login = async ({ email, password }) => {
   if (!email || !password) {
     const error = new Error("Email and password are required");
@@ -37,12 +39,6 @@ const login = async ({ email, password }) => {
   if (!user) {
     const error = new Error("Invalid email or password");
     error.statusCode = 401;
-    throw error;
-  }
-
-  if (user.status !== "ACTIVE") {
-    const error = new Error("Your account is not active");
-    error.statusCode = 403;
     throw error;
   }
 
@@ -63,6 +59,37 @@ const login = async ({ email, password }) => {
     throw error;
   }
 
+  // Check account status.
+  if (user.status !== "ACTIVE") {
+    const error = new Error(
+      user.status === "BLOCKED"
+        ? "Your account has been blocked."
+        : "Your account is inactive."
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+
+  // Check identity verification status for CUSTOMER users.
+  if (user.role === "CUSTOMER") {
+    if (user.verificationStatus !== "APPROVED") {
+      let message = "Your identity verification is not approved.";
+
+      if (user.verificationStatus === "PENDING") {
+        message = "Your identity verification is pending admin approval.";
+      } else if (user.verificationStatus === "REJECTED") {
+        message = `Your identity verification has been rejected. Reason: ${
+          user.rejectionReason || "No reason provided."
+        }`;
+      }
+
+      const error = new Error(message);
+      error.statusCode = 403;
+      throw error;
+    }
+  }
+
+  // Generate token after all validations pass.
   const token = generateAccessToken(user);
 
   await prisma.user.update({
@@ -81,9 +108,17 @@ const login = async ({ email, password }) => {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      verificationStatus: user.verificationStatus,
+      gender: user.gender,
+      state: user.state,
+      city: user.city,
+      profilePhoto: user.profilePhoto,
+      galleryPhotos: user.galleryPhotos,
     },
   };
 };
+
+
 
 const getMe = async (userId) => {
   const user = await prisma.user.findUnique({
@@ -97,6 +132,11 @@ const getMe = async (userId) => {
       phone: true,
       role: true,
       status: true,
+      gender: true,
+      state: true,
+      city: true,
+      profilePhoto: true,
+      galleryPhotos: true,
       emailVerified: true,
       phoneVerified: true,
       lastLoginAt: true,
@@ -105,7 +145,16 @@ const getMe = async (userId) => {
 
       companionProfile: {
         select: {
-          profilePhoto: true,
+          id: true,
+          bio: true,
+          languages: true,
+          interests: true,
+          activities: true,
+          hourlyRate: true,
+          status: true,
+          rejectionReason: true,
+          submittedAt: true,
+          reviewedAt: true,
         },
       },
     },

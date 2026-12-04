@@ -30,13 +30,23 @@ const navigation = [
         icon: LayoutDashboard,
       },
       {
-        name: "My Bookings",
-        href: "/dashboard/bookings",
+        name: "User Verification",
+        href: "/dashboard/user-verification",
         icon: CalendarDays,
       },
       {
-        name: "Explore Companions",
-        href: "/companions",
+        name: "Companions Verification",
+        href: "/dashboard/companions-verification",
+        icon: Heart,
+      },
+      {
+        name: "Customers",
+        href: "/dashboard/customers",
+        icon: Heart,
+      },
+      {
+        name: "Companions",
+        href: "/dashboard/companions",
         icon: Heart,
       },
     ],

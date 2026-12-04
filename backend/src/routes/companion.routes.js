@@ -68,11 +68,13 @@ const customerOnly = (req, res, next) => {
 // PUBLIC COMPANION ROUTES
 // ============================================
 
+// Get companion filters
 router.get(
   "/filters",
   getPublicCompanionFiltersList
 );
 
+// Get all approved companions
 router.get(
   "/",
   optionalAuthMiddleware,
@@ -119,7 +121,7 @@ router.put(
   updateCompanionProfile
 );
 
-// Submit companion profile
+// Submit companion profile for admin approval
 router.post(
   "/submit",
   authMiddleware,
@@ -131,6 +133,7 @@ router.post(
 // ADMIN COMPANION ROUTES
 // ============================================
 
+// Get all companion profiles
 router.get(
   "/admin/all",
   authMiddleware,
@@ -139,17 +142,21 @@ router.get(
   getAllCompanionProfiles
 );
 
+// Get companion profile by ID
 router.get(
   "/admin/:id",
   authMiddleware,
   superAdminOnly,
+  validateParams(publicCompanionIdSchema),
   getCompanionProfileById
 );
 
+// Update companion profile status
 router.patch(
   "/admin/:id/status",
   authMiddleware,
   superAdminOnly,
+  validateParams(publicCompanionIdSchema),
   validate(updateCompanionStatusSchema),
   updateCompanionProfileStatus
 );
@@ -158,6 +165,7 @@ router.patch(
 // PUBLIC COMPANION DETAIL ROUTE
 // ============================================
 
+// Get approved companion details by ID
 router.get(
   "/:id",
   optionalAuthMiddleware,

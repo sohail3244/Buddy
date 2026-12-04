@@ -149,3 +149,152 @@ export const updateMyProfile = async (req, res) => {
     return handleError(res, error);
   }
 };
+
+
+// GET /users/verifications
+export const getPendingVerifications = async (req, res) => {
+  try {
+    const status = req.query.status || "PENDING";
+
+    const users = await UserService.getPendingVerifications(status);
+
+    return res.status(200).json({
+      success: true,
+      message: "Customer verifications fetched successfully",
+      data: { users },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// GET /users/:id/verification
+export const getVerificationDetails = async (req, res) => {
+  try {
+    const user = await UserService.getVerificationDetails(req.params.id);
+
+    let verificationSelfieUrl = null;
+
+    if (user.verificationSelfieKey) {
+      const imageDetails = await imagekit.getFileDetails(
+        user.verificationSelfieKey
+      );
+
+      verificationSelfieUrl = imageDetails.url;
+    }
+
+    const {
+      verificationSelfieKey,
+      ...customerDetails
+    } = user;
+
+    return res.status(200).json({
+      success: true,
+      message: "Customer verification details fetched successfully",
+      data: {
+        user: {
+          ...customerDetails,
+          verificationSelfieUrl,
+        },
+      },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// PATCH /users/:id/verification
+export const updateVerificationStatus = async (req, res) => {
+  try {
+    const { status, rejectionReason } = req.body;
+
+    const user = await UserService.updateVerificationStatus(
+      req.params.id,
+      status,
+      rejectionReason
+    );
+
+    return res.status(200).json({
+      success: true,
+      message:
+        status === "APPROVED"
+          ? "Customer identity verified successfully"
+          : "Customer identity verification rejected",
+      data: { user },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+
+export const getAdminCustomers = async (req, res) => {
+  try {
+    const result = await UserService.getAdminCustomers({
+      page: req.query.page,
+      limit: req.query.limit,
+      search: req.query.search,
+      status: req.query.status || "ALL",
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Customers fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+export const updateCustomerAccountStatus = async (req, res) => {
+  try {
+    const user = await UserService.updateCustomerAccountStatus(
+      req.params.id,
+      req.body.status
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Customer account status updated successfully",
+      data: { user },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+
+export const getAdminCustomerDetails = async (req, res) => {
+  try {
+    const customer = await UserService.getAdminCustomerDetails(
+      req.params.id
+    );
+
+    let verificationSelfieUrl = null;
+
+    if (customer.verificationSelfieKey) {
+      const imageDetails = await imagekit.getFileDetails(
+        customer.verificationSelfieKey
+      );
+
+      verificationSelfieUrl = imageDetails.url;
+    }
+
+    const { verificationSelfieKey, ...customerDetails } = customer;
+
+    return res.status(200).json({
+      success: true,
+      message: "Customer details fetched successfully",
+      data: {
+        customer: {
+          ...customerDetails,
+          verificationSelfieUrl,
+        },
+      },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+

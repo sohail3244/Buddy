@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -8,14 +9,10 @@ import {
   useUpdateCompanionProfile,
   useSubmitCompanionProfile,
   useMyCompanionProfile,
-  useUploadCompanionImages,
 } from "@/hooks/useCompanion";
 
 import {
   UserRound,
-  Camera,
-  ImagePlus,
-  MapPin,
   Languages,
   Heart,
   IndianRupee,
@@ -49,35 +46,16 @@ const ACTIVITY_OPTIONS = [
   { value: "SHOPPING", label: "Shopping", icon: ShoppingBag },
   { value: "DINING", label: "Dining", icon: Utensils },
   { value: "EVENTS", label: "Events", icon: CalendarDays },
-  { value: "TRAVEL", label: "Travel", icon: MapPin },
+  { value: "TRAVEL", label: "Travel", icon: UserRound },
   { value: "WALKING", label: "Walking", icon: UserRound },
   { value: "OTHER", label: "Other", icon: Sparkles },
 ];
 
-const GENDER_OPTIONS = [
-  { value: "MALE", label: "Male" },
-  { value: "FEMALE", label: "Female" },
-  { value: "OTHER", label: "Other" },
-  {
-    value: "PREFER_NOT_TO_SAY",
-    label: "Prefer not to say",
-  },
-];
-
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
-const MAX_GALLERY_IMAGES = 5;
-
 const DEFAULT_FORM = {
-  displayName: "",
   bio: "",
-  gender: "MALE",
-  profilePhoto: "",
-  gallery: [],
   languages: ["Hindi", "English"],
   interests: [],
   activities: [],
-  state: "",
-  city: "",
   hourlyRate: "500",
 };
 
@@ -108,11 +86,7 @@ const getProfileFromResponse = (response) => {
 };
 
 const normalizeProfile = (profile) => ({
-  displayName: profile?.displayName || "",
   bio: profile?.bio || "",
-  gender: profile?.gender || "MALE",
-  profilePhoto: profile?.profilePhoto || "",
-  gallery: Array.isArray(profile?.gallery) ? profile.gallery : [],
   languages: Array.isArray(profile?.languages)
     ? profile.languages
     : [],
@@ -122,8 +96,6 @@ const normalizeProfile = (profile) => ({
   activities: Array.isArray(profile?.activities)
     ? profile.activities
     : [],
-  state: profile?.state || "",
-  city: profile?.city || "",
   hourlyRate:
     profile?.hourlyRate !== undefined &&
     profile?.hourlyRate !== null
@@ -132,22 +104,11 @@ const normalizeProfile = (profile) => ({
 });
 
 const getErrorMessage = (error, fallback) => {
-  return error?.response?.data?.message || error?.message || fallback;
-};
-
-const validateImageFiles = (files) => {
-  const invalidFile = files.find((file) => {
-    return (
-      !file.type.startsWith("image/") ||
-      file.size > MAX_FILE_SIZE
-    );
-  });
-
-  if (invalidFile) {
-    return "Please select valid image files smaller than 5 MB.";
-  }
-
-  return null;
+  return (
+    error?.response?.data?.message ||
+    error?.message ||
+    fallback
+  );
 };
 
 // ============================================
@@ -178,8 +139,13 @@ function SectionHeading({
       </div>
 
       <div>
-        <h2 className="font-bold text-slate-900">{title}</h2>
-        <p className="text-xs text-slate-500">{description}</p>
+        <h2 className="font-bold text-slate-900">
+          {title}
+        </h2>
+
+        <p className="text-xs text-slate-500">
+          {description}
+        </p>
       </div>
     </div>
   );
@@ -237,7 +203,6 @@ export default function CompanionForm() {
   const createProfile = useCreateCompanionProfile();
   const updateProfile = useUpdateCompanionProfile();
   const submitProfile = useSubmitCompanionProfile();
-  const uploadImages = useUploadCompanionImages();
 
   // Form state
   const [formData, setFormData] = useState(DEFAULT_FORM);
@@ -259,9 +224,8 @@ export default function CompanionForm() {
     createProfile.isPending || updateProfile.isPending;
 
   const isSubmitting = submitProfile.isPending;
-  const isUploading = uploadImages.isPending;
 
-  const isBusy = isSaving || isSubmitting || isUploading;
+  const isBusy = isSaving || isSubmitting;
 
   // ============================================
   // LOAD EXISTING PROFILE
@@ -318,7 +282,10 @@ export default function CompanionForm() {
 
     if (exists) return;
 
-    updateField(field, [...formData[field], trimmedValue]);
+    updateField(field, [
+      ...formData[field],
+      trimmedValue,
+    ]);
   };
 
   const removeItem = (field, index) => {
@@ -342,127 +309,10 @@ export default function CompanionForm() {
   };
 
   // ============================================
-  // IMAGE UPLOAD HANDLERS
-  // ============================================
-
-  const handleProfilePhotoUpload = async (event) => {
-    const file = event.target.files?.[0];
-
-    event.target.value = "";
-
-    if (!file) return;
-
-    const validationError = validateImageFiles([file]);
-
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
-    setError("");
-    setSuccess("");
-
-    try {
-      const response = await uploadImages.mutateAsync([file]);
-
-      const uploadedImage = response?.data?.images?.[0];
-
-      if (!uploadedImage?.url) {
-        throw new Error("Image URL was not returned.");
-      }
-
-      updateField("profilePhoto", uploadedImage.url);
-
-      setSuccess("Profile photo uploaded successfully.");
-    } catch (err) {
-      setError(
-        getErrorMessage(
-          err,
-          "Unable to upload profile photo."
-        )
-      );
-    }
-  };
-
-  const handleGalleryUpload = async (event) => {
-    const files = Array.from(event.target.files || []);
-
-    event.target.value = "";
-
-    if (!files.length) return;
-
-    const remainingSlots =
-      MAX_GALLERY_IMAGES - formData.gallery.length;
-
-    if (remainingSlots <= 0) {
-      setError("Maximum 5 gallery images are allowed.");
-      return;
-    }
-
-    if (files.length > remainingSlots) {
-      setError(
-        `You can upload only ${remainingSlots} more image(s).`
-      );
-      return;
-    }
-
-    const validationError = validateImageFiles(files);
-
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
-    setError("");
-    setSuccess("");
-
-    try {
-      const response = await uploadImages.mutateAsync(files);
-
-      const uploadedImages = response?.data?.images || [];
-
-      const uploadedUrls = uploadedImages
-        .map((image) => image.url)
-        .filter(Boolean);
-
-      if (uploadedUrls.length !== files.length) {
-        throw new Error("Some images could not be uploaded.");
-      }
-
-      updateField("gallery", [
-        ...formData.gallery,
-        ...uploadedUrls,
-      ]);
-
-      setSuccess("Gallery images uploaded successfully.");
-    } catch (err) {
-      setError(
-        getErrorMessage(
-          err,
-          "Unable to upload gallery images."
-        )
-      );
-    }
-  };
-
-  const removeProfilePhoto = () => {
-    updateField("profilePhoto", "");
-  };
-
-  const removeGalleryImage = (index) => {
-    removeItem("gallery", index);
-  };
-
-  // ============================================
   // VALIDATION
   // ============================================
 
   const validateForm = () => {
-    if (!formData.displayName.trim()) {
-      setError("Display name is required.");
-      return false;
-    }
-
     if (formData.bio.trim().length < 30) {
       setError("Bio must contain at least 30 characters.");
       return false;
@@ -470,11 +320,6 @@ export default function CompanionForm() {
 
     if (formData.bio.length > 500) {
       setError("Bio cannot exceed 500 characters.");
-      return false;
-    }
-
-    if (!formData.profilePhoto.trim()) {
-      setError("Please upload a profile photo.");
       return false;
     }
 
@@ -490,11 +335,6 @@ export default function CompanionForm() {
 
     if (!formData.interests.length) {
       setError("Please add at least one interest.");
-      return false;
-    }
-
-    if (!formData.city.trim() || !formData.state.trim()) {
-      setError("Please enter your city and state.");
       return false;
     }
 
@@ -532,16 +372,10 @@ export default function CompanionForm() {
     }
 
     const payload = {
-      displayName: formData.displayName.trim(),
       bio: formData.bio.trim(),
-      gender: formData.gender,
-      profilePhoto: formData.profilePhoto,
-      gallery: formData.gallery,
       languages: formData.languages,
       interests: formData.interests,
       activities: formData.activities,
-      state: formData.state.trim(),
-      city: formData.city.trim(),
       hourlyRate: Number(formData.hourlyRate),
     };
 
@@ -565,6 +399,8 @@ export default function CompanionForm() {
       setHasExistingProfile(true);
       setSuccess("Your profile has been saved as a draft.");
       setShowPreview(true);
+
+      await refetchProfile();
     } catch (err) {
       setError(
         getErrorMessage(
@@ -623,7 +459,6 @@ export default function CompanionForm() {
   const previewData = useMemo(
     () => ({
       ...formData,
-      displayName: formData.displayName || "Your Name",
       hourlyRate: Number(formData.hourlyRate || 0),
     }),
     [formData]
@@ -638,6 +473,7 @@ export default function CompanionForm() {
       <div className="flex min-h-[65vh] items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-9 w-9 animate-spin text-blue-600" />
+
           <p className="text-sm font-medium text-slate-500">
             Loading companion profile...
           </p>
@@ -673,7 +509,7 @@ export default function CompanionForm() {
           </div>
 
           <p className="mt-1 text-sm text-slate-500">
-            Review how your companion profile will appear.
+            Review your companion profile details.
           </p>
         </div>
 
@@ -687,26 +523,19 @@ export default function CompanionForm() {
           </div>
         </div>
 
-        <div className="px-5 pb-6 sm:px-7">
-          <div className="-mt-12 flex flex-col gap-4 sm:-mt-14 sm:flex-row sm:items-end">
-            <img
-              src={previewData.profilePhoto}
-              alt={previewData.displayName}
-              className="h-24 w-24 rounded-3xl border-4 border-white bg-white object-cover shadow-md sm:h-28 sm:w-28"
-            />
-
-            <div className="min-w-0 pb-1">
-              <h3 className="wrap-break-word text-xl font-bold text-slate-900 sm:text-2xl">
-                {previewData.displayName}
+        <div className="px-5 py-6 sm:px-7">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="flex-1">
+              <h3 className="text-xl font-bold text-slate-900 sm:text-2xl">
+                Companion Profile
               </h3>
 
-              <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-500">
-                <MapPin size={15} />
-                {previewData.city}, {previewData.state}
+              <p className="mt-1 text-sm text-slate-500">
+                Your companion introduction and preferences.
               </p>
             </div>
 
-            <div className="sm:ml-auto sm:pb-2">
+            <div>
               <p className="text-2xl font-extrabold text-blue-600">
                 ₹{previewData.hourlyRate}
                 <span className="text-xs font-medium text-slate-400">
@@ -724,18 +553,6 @@ export default function CompanionForm() {
             <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-600">
               {previewData.bio}
             </p>
-          </div>
-
-          <div className="mt-6">
-            <h4 className="mb-3 text-sm font-bold text-slate-900">
-              Gender
-            </h4>
-
-            <span className="rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">
-              {GENDER_OPTIONS.find(
-                (item) => item.value === previewData.gender
-              )?.label || previewData.gender}
-            </span>
           </div>
 
           <div className="mt-6">
@@ -794,25 +611,6 @@ export default function CompanionForm() {
               })}
             </div>
           </div>
-
-          {previewData.gallery.length > 0 && (
-            <div className="mt-6">
-              <h4 className="mb-3 text-sm font-bold text-slate-900">
-                Photo Gallery
-              </h4>
-
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {previewData.gallery.map((image, index) => (
-                  <img
-                    key={`${image}-${index}`}
-                    src={image}
-                    alt={`Gallery ${index + 1}`}
-                    className="h-28 w-full rounded-xl object-cover"
-                  />
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
@@ -1057,264 +855,41 @@ export default function CompanionForm() {
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                   <SectionHeading
                     icon={UserRound}
-                    title="Basic Information"
-                    description="Tell people a little about yourself."
+                    title="About Yourself"
+                    description="Tell people about your personality."
                     color="blue"
                   />
 
-                  <div className="space-y-5">
-                    <div>
+                  <div>
+                    <div className="mb-2 flex items-center justify-between">
                       <label className={labelClass}>
-                        Display Name <span className="text-red-500">*</span>
+                        Your Bio <span className="text-red-500">*</span>
                       </label>
 
-                      <input
-                        type="text"
-                        value={formData.displayName}
-                        onChange={(e) =>
-                          updateField("displayName", e.target.value)
-                        }
-                        placeholder="Enter your display name"
-                        className={inputClass}
-                        required
-                        disabled={isBusy}
-                      />
+                      <span className="text-xs text-slate-400">
+                        {formData.bio.length}/500
+                      </span>
                     </div>
 
-                    <div>
-                      <label className={labelClass}>
-                        Gender <span className="text-red-500">*</span>
-                      </label>
+                    <textarea
+                      value={formData.bio}
+                      onChange={(e) =>
+                        updateField(
+                          "bio",
+                          e.target.value.slice(0, 500)
+                        )
+                      }
+                      placeholder="Tell people about your personality, hobbies and activities..."
+                      rows={5}
+                      maxLength={500}
+                      className={`${inputClass} resize-none`}
+                      required
+                      disabled={isBusy}
+                    />
 
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                        {GENDER_OPTIONS.map((item) => (
-                          <button
-                            key={item.value}
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              updateField("gender", item.value)
-                            }
-                            className={`rounded-xl border px-3 py-3 text-xs font-semibold transition sm:text-sm ${
-                              formData.gender === item.value
-                                ? "border-blue-500 bg-blue-50 text-blue-700"
-                                : "border-slate-200 text-slate-600 hover:border-blue-300"
-                            }`}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="mb-2 flex items-center justify-between">
-                        <label className={labelClass}>
-                          About Yourself <span className="text-red-500">*</span>
-                        </label>
-
-                        <span className="text-xs text-slate-400">
-                          {formData.bio.length}/500
-                        </span>
-                      </div>
-
-                      <textarea
-                        value={formData.bio}
-                        onChange={(e) =>
-                          updateField(
-                            "bio",
-                            e.target.value.slice(0, 500)
-                          )
-                        }
-                        placeholder="Tell people about your personality, hobbies and activities..."
-                        rows={5}
-                        maxLength={500}
-                        className={`${inputClass} resize-none`}
-                        required
-                        disabled={isBusy}
-                      />
-
-                      <p className="mt-2 text-xs text-slate-400">
-                        Minimum 30 characters.
-                      </p>
-                    </div>
-                  </div>
-                </section>
-
-                {/* Profile Photos - ImageKit */}
-                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-                  <SectionHeading
-                    icon={Camera}
-                    title="Profile Photos"
-                    description="Upload your profile picture and gallery images."
-                    color="purple"
-                  />
-
-                  <div className="space-y-6">
-
-                    {/* Profile Photo */}
-                    <div>
-                      <label className={labelClass}>
-                        Profile Photo <span className="text-red-500">*</span>
-                      </label>
-
-                      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                        {formData.profilePhoto ? (
-                          <div className="relative h-28 w-28 shrink-0">
-                            <img
-                              src={formData.profilePhoto}
-                              alt="Profile preview"
-                              className="h-28 w-28 rounded-2xl border border-slate-200 object-cover"
-                            />
-
-                            <button
-                              type="button"
-                              onClick={removeProfilePhoto}
-                              disabled={isBusy}
-                              className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full bg-red-500 text-white shadow"
-                              aria-label="Remove profile photo"
-                            >
-                              <X size={15} />
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 text-slate-400">
-                            <Camera size={30} />
-                          </div>
-                        )}
-
-                        <div className="flex-1">
-                          <label
-                            className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 ${
-                              isBusy
-                                ? "pointer-events-none opacity-50"
-                                : ""
-                            }`}
-                          >
-                            {isUploading ? (
-                              <>
-                                <Loader2
-                                  size={17}
-                                  className="animate-spin"
-                                />
-                                Uploading...
-                              </>
-                            ) : (
-                              <>
-                                <Camera size={17} />
-                                {formData.profilePhoto
-                                  ? "Change Photo"
-                                  : "Upload Photo"}
-                              </>
-                            )}
-
-                            <input
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp"
-                              className="hidden"
-                              onChange={handleProfilePhotoUpload}
-                              disabled={isBusy}
-                            />
-                          </label>
-
-                          <p className="mt-2 text-xs leading-5 text-slate-500">
-                            JPG, PNG or WEBP. Maximum file size: 5 MB.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-slate-100" />
-
-                    {/* Gallery Images */}
-                    <div>
-                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <label className={labelClass}>
-                          Gallery Images
-                        </label>
-
-                        <span className="text-xs font-medium text-slate-400">
-                          {formData.gallery.length}/{MAX_GALLERY_IMAGES} images
-                        </span>
-                      </div>
-
-                      <label
-                        className={`flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center transition hover:border-blue-400 hover:bg-blue-50 ${
-                          isBusy ||
-                          formData.gallery.length >= MAX_GALLERY_IMAGES
-                            ? "pointer-events-none opacity-50"
-                            : ""
-                        }`}
-                      >
-                        {isUploading ? (
-                          <Loader2
-                            size={26}
-                            className="animate-spin text-blue-600"
-                          />
-                        ) : (
-                          <ImagePlus
-                            size={26}
-                            className="text-blue-600"
-                          />
-                        )}
-
-                        <span className="mt-2 text-sm font-semibold text-slate-700">
-                          {isUploading
-                            ? "Uploading images..."
-                            : "Click to upload gallery images"}
-                        </span>
-
-                        <span className="mt-1 text-xs text-slate-400">
-                          Select up to {MAX_GALLERY_IMAGES - formData.gallery.length} more image(s)
-                        </span>
-
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          multiple
-                          className="hidden"
-                          onChange={handleGalleryUpload}
-                          disabled={
-                            isBusy ||
-                            formData.gallery.length >= MAX_GALLERY_IMAGES
-                          }
-                        />
-                      </label>
-
-                      {formData.gallery.length > 0 && (
-                        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                          {formData.gallery.map((image, index) => (
-                            <div
-                              key={`${image}-${index}`}
-                              className="relative"
-                            >
-                              <img
-                                src={image}
-                                alt={`Gallery ${index + 1}`}
-                                className="h-28 w-full rounded-xl border border-slate-200 object-cover"
-                              />
-
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() =>
-                                  removeGalleryImage(index)
-                                }
-                                className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-white text-red-500 shadow"
-                                aria-label="Remove gallery image"
-                              >
-                                <X size={15} />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      <p className="mt-3 text-xs text-slate-400">
-                        You can upload a maximum of 5 gallery images.
-                        Each image must be smaller than 5 MB.
-                      </p>
-                    </div>
+                    <p className="mt-2 text-xs text-slate-400">
+                      Minimum 30 characters and maximum 500 characters.
+                    </p>
                   </div>
                 </section>
 
@@ -1496,80 +1071,44 @@ export default function CompanionForm() {
                   </p>
                 </section>
 
-                {/* Location and Pricing */}
+                {/* Pricing */}
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                   <SectionHeading
-                    icon={MapPin}
-                    title="Location & Pricing"
-                    description="Set your location and hourly rate."
+                    icon={IndianRupee}
+                    title="Pricing"
+                    description="Set your hourly companion rate."
                     color="amber"
                   />
 
-                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                    <div>
-                      <label className={labelClass}>
-                        State <span className="text-red-500">*</span>
-                      </label>
+                  <div>
+                    <label className={labelClass}>
+                      Hourly Rate <span className="text-red-500">*</span>
+                    </label>
+
+                    <div className="relative">
+                      <IndianRupee
+                        size={18}
+                        className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                      />
 
                       <input
-                        value={formData.state}
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={formData.hourlyRate}
                         onChange={(e) =>
-                          updateField("state", e.target.value)
+                          updateField("hourlyRate", e.target.value)
                         }
-                        placeholder="e.g. Rajasthan"
-                        className={inputClass}
+                        placeholder="500"
+                        className={`${inputClass} pl-11`}
                         required
                         disabled={isBusy}
                       />
                     </div>
 
-                    <div>
-                      <label className={labelClass}>
-                        City <span className="text-red-500">*</span>
-                      </label>
-
-                      <input
-                        value={formData.city}
-                        onChange={(e) =>
-                          updateField("city", e.target.value)
-                        }
-                        placeholder="e.g. Jaipur"
-                        className={inputClass}
-                        required
-                        disabled={isBusy}
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className={labelClass}>
-                        Hourly Rate <span className="text-red-500">*</span>
-                      </label>
-
-                      <div className="relative">
-                        <IndianRupee
-                          size={18}
-                          className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
-                        />
-
-                        <input
-                          type="number"
-                          min="1"
-                          step="1"
-                          value={formData.hourlyRate}
-                          onChange={(e) =>
-                            updateField("hourlyRate", e.target.value)
-                          }
-                          placeholder="500"
-                          className={`${inputClass} pl-11`}
-                          required
-                          disabled={isBusy}
-                        />
-                      </div>
-
-                      <p className="mt-2 text-xs text-slate-400">
-                        Your hourly rate will be displayed on your public companion profile.
-                      </p>
-                    </div>
+                    <p className="mt-2 text-xs text-slate-400">
+                      Your hourly rate will be displayed on your public companion profile.
+                    </p>
                   </div>
                 </section>
 
@@ -1610,15 +1149,7 @@ export default function CompanionForm() {
                     disabled={isBusy}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-8 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {isUploading ? (
-                      <>
-                        <Loader2
-                          size={18}
-                          className="animate-spin"
-                        />
-                        Uploading Images...
-                      </>
-                    ) : isSaving ? (
+                    {isSaving ? (
                       <>
                         <Loader2
                           size={18}

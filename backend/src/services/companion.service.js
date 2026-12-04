@@ -10,16 +10,10 @@ const createError = (message, statusCode = 400) => {
 const companionSelect = {
   id: true,
   userId: true,
-  displayName: true,
   bio: true,
-  gender: true,
-  profilePhoto: true,
-  gallery: true,
   languages: true,
   interests: true,
   activities: true,
-  state: true,
-  city: true,
   hourlyRate: true,
   status: true,
   rejectionReason: true,
@@ -27,6 +21,17 @@ const companionSelect = {
   reviewedAt: true,
   createdAt: true,
   updatedAt: true,
+  user: {
+    select: {
+      id: true,
+      name: true,
+      gender: true,
+      state: true,
+      city: true,
+      profilePhoto: true,
+      galleryPhotos: true,
+    },
+  },
 };
 
 const checkCustomer = async (userId) => {
@@ -70,7 +75,11 @@ export const createCompanionProfile = async (userId, data) => {
   return prisma.companionProfile.create({
     data: {
       userId,
-      ...data,
+      bio: data.bio,
+      languages: data.languages,
+      interests: data.interests,
+      activities: data.activities,
+      hourlyRate: data.hourlyRate,
       status: "DRAFT",
     },
     select: companionSelect,
@@ -115,7 +124,11 @@ export const updateCompanionProfile = async (userId, data) => {
   return prisma.companionProfile.update({
     where: { userId },
     data: {
-      ...data,
+      bio: data.bio,
+      languages: data.languages,
+      interests: data.interests,
+      activities: data.activities,
+      hourlyRate: data.hourlyRate,
       status: "DRAFT",
       rejectionReason: null,
       submittedAt: null,
@@ -143,7 +156,14 @@ export const submitCompanionProfile = async (userId) => {
     );
   }
 
-  if (!profile.profilePhoto) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      profilePhoto: true,
+    },
+  });
+
+  if (!user?.profilePhoto) {
     throw createError("Profile photo is required before submission", 400);
   }
 
@@ -184,39 +204,42 @@ export const getAllCompanionProfiles = async (filters) => {
 
   const where = {
     ...(status && { status }),
-    ...(gender && { gender }),
 
-    ...(city && {
-      city: {
-        contains: city,
-      },
-    }),
+    user: {
+      ...(gender && { gender }),
 
-    ...(state && {
-      state: {
-        contains: state,
-      },
-    }),
+      ...(city && {
+        city: {
+          contains: city,
+        },
+      }),
 
-    ...(search && {
-      OR: [
-        {
-          displayName: {
-            contains: search,
-          },
+      ...(state && {
+        state: {
+          contains: state,
         },
-        {
-          city: {
-            contains: search,
+      }),
+
+      ...(search && {
+        OR: [
+          {
+            name: {
+              contains: search,
+            },
           },
-        },
-        {
-          state: {
-            contains: search,
+          {
+            city: {
+              contains: search,
+            },
           },
-        },
-      ],
-    }),
+          {
+            state: {
+              contains: search,
+            },
+          },
+        ],
+      }),
+    },
   };
 
   const [profiles, total] = await prisma.$transaction([
@@ -234,6 +257,11 @@ export const getAllCompanionProfiles = async (filters) => {
             name: true,
             email: true,
             phone: true,
+            gender: true,
+            state: true,
+            city: true,
+            profilePhoto: true,
+            galleryPhotos: true,
             status: true,
           },
         },
@@ -267,6 +295,11 @@ export const getCompanionProfileById = async (id) => {
           name: true,
           email: true,
           phone: true,
+          gender: true,
+          state: true,
+          city: true,
+          profilePhoto: true,
+          galleryPhotos: true,
           status: true,
           emailVerified: true,
           phoneVerified: true,
@@ -298,6 +331,13 @@ export const updateCompanionProfileStatus = async (
   }
 
   const { status, rejectionReason } = data;
+
+  if (
+  ["REJECTED", "SUSPENDED"].includes(status) &&
+  !rejectionReason?.trim()
+) {
+  throw createError("Rejection reason is required", 400);
+}
 
   if (profile.status === "PENDING") {
     if (!["APPROVED", "REJECTED"].includes(status)) {
@@ -345,18 +385,24 @@ export const updateCompanionProfileStatus = async (
 
 const publicCompanionSelect = {
   id: true,
-  displayName: true,
   bio: true,
-  gender: true,
-  profilePhoto: true,
-  gallery: true,
   languages: true,
   interests: true,
   activities: true,
-  state: true,
-  city: true,
   hourlyRate: true,
   createdAt: true,
+
+  user: {
+    select: {
+      id: true,
+      name: true,
+      gender: true,
+      state: true,
+      city: true,
+      profilePhoto: true,
+      galleryPhotos: true,
+    },
+  },
 };
 
 export const getPublicCompanionProfiles = async (
@@ -381,32 +427,52 @@ export const getPublicCompanionProfiles = async (
   const where = {
     status: "APPROVED",
 
-      ...(currentUserId && {
-    userId: {
-      not: currentUserId,
+    ...(currentUserId && {
+      userId: {
+        not: currentUserId,
+      },
+    }),
+
+    user: {
+      ...(gender && { gender }),
+
+      ...(state && {
+        state: {
+          contains: state,
+        },
+      }),
+
+      ...(city && {
+        city: {
+          contains: city,
+        },
+      }),
     },
-  }),
-
-    ...(gender && { gender }),
-
-    ...(state && {
-      state: {
-        contains: state,
-      },
-    }),
-
-    ...(city && {
-      city: {
-        contains: city,
-      },
-    }),
 
     ...(search && {
       OR: [
-        { displayName: { contains: search } },
         { bio: { contains: search } },
-        { city: { contains: search } },
-        { state: { contains: search } },
+        {
+          user: {
+            name: {
+              contains: search,
+            },
+          },
+        },
+        {
+          user: {
+            city: {
+              contains: search,
+            },
+          },
+        },
+        {
+          user: {
+            state: {
+              contains: search,
+            },
+          },
+        },
       ],
     }),
 
@@ -503,11 +569,15 @@ export const getPublicCompanionFilters = async () => {
       status: "APPROVED",
     },
     select: {
-      gender: true,
-      state: true,
-      city: true,
       activities: true,
       languages: true,
+      user: {
+        select: {
+          gender: true,
+          state: true,
+          city: true,
+        },
+      },
     },
   });
 
@@ -530,10 +600,16 @@ export const getPublicCompanionFilters = async () => {
   });
 
   return {
-    genders: uniqueValues(profiles.map((profile) => profile.gender)),
-    states: uniqueValues(profiles.map((profile) => profile.state)),
-    cities: uniqueValues(profiles.map((profile) => profile.city)),
-    activities: uniqueValues(activities),
-    languages: uniqueValues(languages),
-  };
+  genders: uniqueValues(
+    profiles.map((profile) => profile.user?.gender)
+  ),
+  states: uniqueValues(
+    profiles.map((profile) => profile.user?.state)
+  ),
+  cities: uniqueValues(
+    profiles.map((profile) => profile.user?.city)
+  ),
+  activities: uniqueValues(activities),
+  languages: uniqueValues(languages),
+};
 };

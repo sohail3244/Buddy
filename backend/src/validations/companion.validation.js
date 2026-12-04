@@ -19,18 +19,8 @@ const activitySchema = z.enum([
   "OTHER",
 ]);
 
-const urlSchema = z.string().trim().url("Enter a valid image URL");
-
 export const createCompanionSchema = z.object({
-  displayName: z.string().trim().min(2).max(80),
-
   bio: z.string().trim().min(30).max(2000),
-
-  gender: genderSchema,
-
-  profilePhoto: urlSchema.optional().nullable(),
-
-  gallery: z.array(urlSchema).max(10).optional().default([]),
 
   languages: z.array(
     z.string().trim().min(2).max(50)
@@ -42,25 +32,11 @@ export const createCompanionSchema = z.object({
 
   activities: z.array(activitySchema).min(1).max(8),
 
-  state: z.string().trim().min(2).max(100),
-
-  city: z.string().trim().min(2).max(100),
-
   hourlyRate: z.number().positive().max(100000),
 });
 
 export const updateCompanionSchema = createCompanionSchema
   .partial()
-  .extend({
-    gallery: z.array(urlSchema).max(10).optional(),
-    languages: z.array(
-      z.string().trim().min(2).max(50)
-    ).max(10).optional(),
-    interests: z.array(
-      z.string().trim().min(2).max(100)
-    ).max(20).optional(),
-    activities: z.array(activitySchema).min(1).max(8).optional(),
-  })
   .refine(
     (data) => Object.keys(data).length > 0,
     "At least one field is required"
@@ -83,7 +59,6 @@ export const validate = (schema) => (req, res, next) => {
   req.body = result.data;
   next();
 };
-
 
 export const adminCompanionQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -108,7 +83,6 @@ export const adminCompanionQuerySchema = z.object({
     "createdAt",
     "updatedAt",
     "submittedAt",
-    "displayName",
     "hourlyRate",
   ]).default("createdAt"),
 
@@ -159,12 +133,8 @@ export const publicCompanionQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(12),
 
   search: z.string().trim().optional().default(""),
-  gender: z.enum([
-    "MALE",
-    "FEMALE",
-    "OTHER",
-    "PREFER_NOT_TO_SAY",
-  ]).optional(),
+
+  gender: genderSchema.optional(),
 
   state: z.string().trim().optional(),
   city: z.string().trim().optional(),

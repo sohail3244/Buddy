@@ -187,7 +187,10 @@ export const useSubmitCompanionProfile = () => {
 // IMAGEKIT IMAGE UPLOAD
 // ============================================
 
+
 export const useUploadCompanionImages = () => {
+  const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: async (files) => {
       if (!Array.isArray(files) || files.length === 0) {
@@ -207,8 +210,21 @@ export const useUploadCompanionImages = () => {
 
       return data;
     },
+
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: COMPANION_QUERY_KEYS.myProfile(),
+        }),
+
+        queryClient.invalidateQueries({
+          queryKey: COMPANION_QUERY_KEYS.all,
+        }),
+      ]);
+    },
   });
 };
+
 
 // ============================================
 // PUBLIC APIs

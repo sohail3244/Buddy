@@ -14,7 +14,6 @@ import {
   CalendarDays,
   Loader2,
   Users,
-  Clock,
   X,
 } from "lucide-react";
 
@@ -25,18 +24,30 @@ import { useCreateBooking } from "@/hooks/useBooking";
 // HELPERS
 // ============================================
 
+
 const getProfile = (response) => {
   const data = response?.data;
 
+  // Axios response containing API response
   if (data?.data?.profile) return data.data.profile;
   if (data?.data?.companionProfile) return data.data.companionProfile;
-  if (data?.data && !Array.isArray(data.data)) return data.data;
+
+  if (data?.data && !Array.isArray(data.data)) {
+    return data.data;
+  }
+
+  // API response body directly
   if (data?.profile) return data.profile;
   if (data?.companionProfile) return data.companionProfile;
-  if (data && !data.success && !data.user) return data;
+
+  // Direct companion profile object
+  if (data?.id && data?.user) {
+    return data;
+  }
 
   return null;
 };
+
 
 const getLocalDate = () => {
   const date = new Date();
@@ -101,15 +112,24 @@ export default function CompanionDetailPage() {
       return;
     }
 
+    if (!companion?.id) {
+      setBookingValidationError("Companion profile is unavailable.");
+      return;
+    }
+
     const startsAt = new Date(`${bookingDate}T${bookingTime}`);
 
     if (Number.isNaN(startsAt.getTime())) {
-      setBookingValidationError("Please select a valid booking date and time.");
+      setBookingValidationError(
+        "Please select a valid booking date and time."
+      );
       return;
     }
 
     if (startsAt <= new Date()) {
-      setBookingValidationError("Please select a future date and time.");
+      setBookingValidationError(
+        "Please select a future date and time."
+      );
       return;
     }
 
@@ -199,6 +219,27 @@ export default function CompanionDetailPage() {
   // PROFILE DATA
   // ============================================
 
+  const companionUser = companion.user || {};
+
+  const displayName =
+    companionUser.name || companion.displayName || "Companion";
+
+  const profilePhoto =
+    companionUser.profilePhoto || companion.profilePhoto || null;
+
+  const gender =
+    companionUser.gender || companion.gender || null;
+
+  const city =
+    companionUser.city || companion.city || null;
+
+  const state =
+    companionUser.state || companion.state || null;
+
+  const galleryPhotos = Array.isArray(companionUser.galleryPhotos)
+    ? companionUser.galleryPhotos
+    : [];
+
   const activities = Array.isArray(companion.activities)
     ? companion.activities
     : [];
@@ -216,9 +257,15 @@ export default function CompanionDetailPage() {
     : [];
 
   const photos = [
-    companion.profilePhoto,
+    profilePhoto,
+    ...galleryPhotos,
     ...gallery,
-  ].filter((photo) => typeof photo === "string" && photo.trim());
+  ].filter(
+    (photo, index, array) =>
+      typeof photo === "string" &&
+      photo.trim() &&
+      array.indexOf(photo) === index
+  );
 
   const estimatedAmount =
     Number(companion.hourlyRate || 0) *
@@ -273,19 +320,15 @@ export default function CompanionDetailPage() {
 
         {/* Main Profile */}
         <div className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
-
           <div className="grid grid-cols-1 lg:grid-cols-2">
 
-            {/* ================================== */}
             {/* PROFILE IMAGES */}
-            {/* ================================== */}
-
             <div className="bg-slate-100 p-3 sm:p-5">
               <div className="relative h-87.5 overflow-hidden rounded-2xl bg-slate-200 sm:h-120">
-                {companion.profilePhoto ? (
+                {profilePhoto ? (
                   <img
-                    src={companion.profilePhoto}
-                    alt={companion.displayName || "Companion"}
+                    src={profilePhoto}
+                    alt={displayName}
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -309,7 +352,8 @@ export default function CompanionDetailPage() {
                     >
                       <img
                         src={photo}
-                        alt={`${companion.displayName} gallery ${index + 1}`}
+                        alt={`${displayName} gallery ${index + 1}`}
+                        loading="lazy"
                         className="h-full w-full object-cover"
                       />
                     </div>
@@ -318,10 +362,7 @@ export default function CompanionDetailPage() {
               )}
             </div>
 
-            {/* ================================== */}
             {/* PROFILE INFORMATION */}
-            {/* ================================== */}
-
             <div className="flex flex-col p-5 sm:p-8 lg:p-10">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -330,7 +371,7 @@ export default function CompanionDetailPage() {
                   </p>
 
                   <h1 className="mt-2 text-3xl font-bold text-slate-900 sm:text-4xl">
-                    {companion.displayName}
+                    {displayName}
                   </h1>
                 </div>
 
@@ -343,10 +384,17 @@ export default function CompanionDetailPage() {
               <div className="mt-4 flex items-center gap-2 text-sm text-slate-500">
                 <MapPin size={18} className="text-blue-600" />
 
-                {[companion.city, companion.state]
+                {[city, state]
                   .filter(Boolean)
                   .join(", ") || "Location not specified"}
               </div>
+
+              {/* Gender */}
+              {gender && (
+                <div className="mt-2 text-sm capitalize text-slate-500">
+                  Gender: {gender.replaceAll("_", " ").toLowerCase()}
+                </div>
+              )}
 
               {/* Hourly Rate */}
               <div className="mt-7 rounded-2xl bg-blue-50 p-5">
@@ -400,12 +448,8 @@ export default function CompanionDetailPage() {
                 </div>
               </div>
 
-              {/* ================================== */}
               {/* BOOKING SECTION */}
-              {/* ================================== */}
-
               <div className="mt-auto pt-8">
-
                 {!showBookingForm ? (
                   <button
                     type="button"
@@ -427,7 +471,7 @@ export default function CompanionDetailPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <h2 className="text-xl font-bold text-slate-900">
-                          Book {companion.displayName}
+                          Book {displayName}
                         </h2>
 
                         <p className="mt-1 text-sm text-slate-500">
@@ -605,10 +649,7 @@ export default function CompanionDetailPage() {
             </div>
           </div>
 
-          {/* ================================== */}
           {/* ADDITIONAL DETAILS */}
-          {/* ================================== */}
-
           <div className="border-t border-slate-100 p-5 sm:p-8">
             <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
 

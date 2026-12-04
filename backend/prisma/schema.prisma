@@ -89,12 +89,13 @@ model User {
   state       String?
   city        String?
 
-  profilePhoto String?
+  profilePhoto  String?
   galleryPhotos Json?
 
   verificationSelfieKey String?
   verificationStatus    IdentityVerificationStatus @default(PENDING)
   verifiedAt            DateTime?
+  rejectionReason       String?
 
   companionProfile          CompanionProfile?
   reviewedCompanionProfiles CompanionProfile[] @relation("CompanionProfileReviewer")
@@ -124,8 +125,8 @@ model PendingCustomerRegistration {
   state       String
   city        String
 
-    // Customer Photos
-  profilePhoto String?
+  // Customer Photos
+  profilePhoto  String?
   galleryPhotos Json?
 
   // Identity Verification
@@ -146,18 +147,10 @@ model CompanionProfile {
   id     String @id @default(uuid())
   userId String @unique
 
-  displayName String
-  bio         String @db.Text
-  gender      Gender
-
-  profilePhoto String?
-  gallery      Json?
-  languages    Json?
-  interests    Json?
-  activities   Json?
-
-  state String
-  city  String
+  bio       String @db.Text
+  languages Json?
+  interests Json?
+  activities Json?
 
   hourlyRate Decimal @db.Decimal(10, 2)
 
@@ -182,7 +175,7 @@ model CompanionProfile {
 
   reviewedBy User? @relation("CompanionProfileReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
-  @@index([status, city, state])
+  @@index([status])
   @@index([reviewedById])
 }
 
@@ -227,36 +220,36 @@ model Booking {
 }
 
 model CompanionAvailability {
-  id                 String   @id @default(uuid())
+  id                 String @id @default(uuid())
   companionProfileId String
 
-  dayOfWeek          WeekDay
-  startTime          String   @db.VarChar(5)
-  endTime            String   @db.VarChar(5)
+  dayOfWeek WeekDay
+  startTime String  @db.VarChar(5)
+  endTime   String  @db.VarChar(5)
 
-  timezone           String   @default("Asia/Kolkata")
-  isActive           Boolean  @default(true)
+  timezone String  @default("Asia/Kolkata")
+  isActive Boolean @default(true)
 
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  companionProfile   CompanionProfile @relation(fields: [companionProfileId], references: [id], onDelete: Cascade)
+  companionProfile CompanionProfile @relation(fields: [companionProfileId], references: [id], onDelete: Cascade)
 
   @@unique([companionProfileId, dayOfWeek, startTime])
   @@index([companionProfileId, dayOfWeek, isActive])
 }
 
 model CompanionBlockedDate {
-  id                 String   @id @default(uuid())
+  id                 String @id @default(uuid())
   companionProfileId String
 
-  blockedDate        DateTime @db.Date
-  reason             String?  @db.VarChar(500)
+  blockedDate DateTime @db.Date
+  reason      String?  @db.VarChar(500)
 
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  companionProfile   CompanionProfile @relation(fields: [companionProfileId], references: [id], onDelete: Cascade)
+  companionProfile CompanionProfile @relation(fields: [companionProfileId], references: [id], onDelete: Cascade)
 
   @@unique([companionProfileId, blockedDate])
   @@index([companionProfileId, blockedDate])

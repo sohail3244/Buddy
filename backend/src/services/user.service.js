@@ -426,3 +426,296 @@ export const updateMyProfile = async (userId, data) => {
     select: publicUserSelect,
   });
 };
+
+
+const verificationUserSelect = {
+  id: true,
+  name: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+  phone: true,
+  mobileNumber: true,
+  dateOfBirth: true,
+  gender: true,
+  state: true,
+  city: true,
+  profilePhoto: true,
+  galleryPhotos: true,
+  verificationStatus: true,
+  verificationSelfieKey: true,
+  createdAt: true,
+  rejectionReason: true,
+};
+
+// Get Customer Verifications By Status
+export const getPendingVerifications = async (status = "PENDING") => {
+  const allowedStatuses = ["PENDING", "APPROVED", "REJECTED", "ALL"];
+
+  if (!allowedStatuses.includes(status)) {
+    throw createError("Invalid verification status", 400);
+  }
+
+  return prisma.user.findMany({
+    where: {
+      role: "CUSTOMER",
+      ...(status !== "ALL" && {
+        verificationStatus: status,
+      }),
+    },
+    select: {
+      id: true,
+      name: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      mobileNumber: true,
+      profilePhoto: true,
+      verificationStatus: true,
+      createdAt: true,
+      verifiedAt: true,
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
+  });
+};
+
+// Step 7: Get customer verification details
+export const getVerificationDetails = async (userId) => {
+  const user = await prisma.user.findFirst({
+    where: {
+      id: userId,
+      role: "CUSTOMER",
+    },
+    select: verificationUserSelect,
+  });
+
+  if (!user) {
+    throw createError("Customer not found", 404);
+  }
+
+  return user;
+};
+
+// Step 8: Approve or reject customer identity verification
+export const updateVerificationStatus = async (
+  userId,
+  status,
+  rejectionReason = null
+) => {
+  if (!["APPROVED", "REJECTED"].includes(status)) {
+    throw createError("Invalid verification status", 400);
+  }
+
+  if (status === "REJECTED" && !rejectionReason?.trim()) {
+    throw createError("Rejection reason is required", 400);
+  }
+
+  const user = await prisma.user.findFirst({
+    where: {
+      id: userId,
+      role: "CUSTOMER",
+    },
+    select: {
+      id: true,
+      verificationStatus: true,
+    },
+  });
+
+  if (!user) {
+    throw createError("Customer not found", 404);
+  }
+
+  if (user.verificationStatus !== "PENDING") {
+    throw createError(
+      "Customer verification has already been reviewed",
+      409
+    );
+  }
+
+  return prisma.user.update({
+    where: { id: userId },
+    data: {
+      verificationStatus: status,
+      verifiedAt: status === "APPROVED" ? new Date() : null,
+      rejectionReason:
+        status === "REJECTED" ? rejectionReason.trim() : null,
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      verificationStatus: true,
+      verifiedAt: true,
+      rejectionReason: true,
+    },
+  });
+};
+
+
+// Step 9: Get all customers for Super Admin
+export const getAdminCustomers = async ({
+  page = 1,
+  limit = 10,
+  search = "",
+  status = "ALL",
+}) => {
+  const currentPage = Math.max(Number(page) || 1, 1);
+  const pageLimit = Math.min(
+    Math.max(Number(limit) || 10, 1),
+    100
+  );
+
+  if (!["ALL", "ACTIVE", "INACTIVE"].includes(status)) {
+    throw createError("Invalid account status", 400);
+  }
+
+  const where = {
+    role: "CUSTOMER",
+    status:
+      status === "ALL"
+        ? { in: ["ACTIVE", "INACTIVE"] }
+        : status,
+    ...(search.trim() && {
+      OR: [
+        { name: { contains: search.trim() } },
+        { email: { contains: search.trim() } },
+        { phone: { contains: search.trim() } },
+        { mobileNumber: { contains: search.trim() } },
+      ],
+    }),
+  };
+
+  const [customers, total] = await prisma.$transaction([
+    prisma.user.findMany({
+      where,
+      select: {
+        id: true,
+        name: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        mobileNumber: true,
+        status: true,
+        dateOfBirth: true,
+        gender: true,
+        state: true,
+        city: true,
+        profilePhoto: true,
+        galleryPhotos: true,
+        emailVerified: true,
+        createdAt: true,
+        lastLoginAt: true,
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+      skip: (currentPage - 1) * pageLimit,
+      take: pageLimit,
+    }),
+
+    prisma.user.count({ where }),
+  ]);
+
+  return {
+    customers,
+    pagination: {
+      page: currentPage,
+      limit: pageLimit,
+      total,
+      totalPages: Math.ceil(total / pageLimit),
+    },
+  };
+};
+
+// Step 10: Update customer account status
+export const updateCustomerAccountStatus = async (
+  userId,
+  status
+) => {
+  if (!["ACTIVE", "INACTIVE"].includes(status)) {
+    throw createError(
+      "Only ACTIVE and INACTIVE statuses are allowed",
+      400
+    );
+  }
+
+  const customer = await prisma.user.findFirst({
+    where: {
+      id: userId,
+      role: "CUSTOMER",
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!customer) {
+    throw createError("Customer not found", 404);
+  }
+
+  return prisma.user.update({
+    where: {
+      id: userId,
+    },
+    data: {
+      status,
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      mobileNumber: true,
+      status: true,
+    },
+  });
+};
+
+
+// Step 11: Get customer details for Super Admin
+export const getAdminCustomerDetails = async (userId) => {
+  const customer = await prisma.user.findFirst({
+    where: {
+      id: userId,
+      role: "CUSTOMER",
+    },
+    select: {
+      id: true,
+      name: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      phone: true,
+      mobileNumber: true,
+      role: true,
+      status: true,
+      emailVerified: true,
+      dateOfBirth: true,
+      gender: true,
+      latitude: true,
+      longitude: true,
+      state: true,
+      city: true,
+      profilePhoto: true,
+      galleryPhotos: true,
+      verificationStatus: true,
+      verificationSelfieKey: true,
+      verifiedAt: true,
+      rejectionReason: true,
+      createdAt: true,
+      updatedAt: true,
+      lastLoginAt: true,
+    },
+  });
+
+  if (!customer) {
+    throw createError("Customer not found", 404);
+  }
+
+  return customer;
+};
+
+

@@ -65,23 +65,45 @@ const formatDateTime = (value) => {
 };
 
 // Supports common API response shapes.
+
 const getCompanionProfile = (response) => {
   if (!response) return null;
 
+  const sources = [
+    response?.data,
+    response?.data?.data,
+    response,
+    response?.user,
+    response?.data?.user,
+  ];
+
+  for (const source of sources) {
+    if (!source || typeof source !== "object") continue;
+
+    if (Object.prototype.hasOwnProperty.call(source, "companionProfile")) {
+      return source.companionProfile;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(source, "profile")) {
+      return source.profile;
+    }
+  }
+
+  // Support direct companion profile response
   const data = response?.data;
 
-  return (
-    data?.profile ||
-    data?.companionProfile ||
-    data?.data?.profile ||
-    data?.data?.companionProfile ||
-    response?.profile ||
-    response?.companionProfile ||
-    (data && data.user === undefined && data.success === undefined
-      ? data
-      : null)
-  );
+  if (
+    data &&
+    typeof data === "object" &&
+    data.success === undefined &&
+    data.user === undefined
+  ) {
+    return data;
+  }
+
+  return null;
 };
+
 
 const STATUS_CONFIG = {
   DRAFT: {
@@ -126,11 +148,10 @@ function VerificationItem({ label, verified }) {
     <div className="flex items-center justify-between gap-3">
       <div className="flex items-center gap-3">
         <div
-          className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-            verified
+          className={`flex h-10 w-10 items-center justify-center rounded-xl ${verified
               ? "bg-emerald-50 text-emerald-600"
               : "bg-amber-50 text-amber-600"
-          }`}
+            }`}
         >
           {verified ? (
             <CheckCircle2 size={19} />
@@ -145,11 +166,10 @@ function VerificationItem({ label, verified }) {
       </div>
 
       <span
-        className={`rounded-full px-3 py-1 text-xs font-semibold ${
-          verified
+        className={`rounded-full px-3 py-1 text-xs font-semibold ${verified
             ? "bg-emerald-50 text-emerald-700"
             : "bg-amber-50 text-amber-700"
-        }`}
+          }`}
       >
         {verified ? "Verified" : "Pending"}
       </span>
@@ -527,16 +547,20 @@ export default function ProfilePage() {
     }
   };
 
-  const {
-    data: companionResponse,
-    isLoading: isCompanionLoading,
-    isError: isCompanionError,
-    refetch: refetchCompanion,
-  } = useMyCompanionProfile({
-    enabled: Boolean(isAuthenticated && user),
-  });
+  const hasCompanionProfile = Boolean(user?.companionProfile);
 
-  const companionProfile = getCompanionProfile(companionResponse);
+const {
+  data: companionResponse,
+  isLoading: isCompanionLoading,
+  isError: isCompanionError,
+  refetch: refetchCompanion,
+} = useMyCompanionProfile({
+  enabled: Boolean(isAuthenticated && hasCompanionProfile),
+});
+
+  const companionProfile = hasCompanionProfile
+  ? getCompanionProfile(companionResponse) ?? user.companionProfile
+  : null;
 
   if (isLoading) {
     return (
@@ -687,11 +711,10 @@ export default function ProfilePage() {
                     </span>
 
                     <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                        user.status === "ACTIVE"
+                      className={`rounded-full px-3 py-1 text-xs font-semibold ${user.status === "ACTIVE"
                           ? "bg-emerald-50 text-emerald-700"
                           : "bg-amber-50 text-amber-700"
-                      }`}
+                        }`}
                     >
                       {user.status}
                     </span>
@@ -873,41 +896,41 @@ export default function ProfilePage() {
           </div>
         </div>
 
-{/* Logout Section */}
-<section className="mt-6 overflow-hidden rounded-2xl border border-red-100 bg-white shadow-sm">
-  <div className="p-5 sm:p-6">
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h3 className="font-bold text-slate-900">
-          Sign Out
-        </h3>
+        {/* Logout Section */}
+        <section className="mt-6 overflow-hidden rounded-2xl border border-red-100 bg-white shadow-sm">
+          <div className="p-5 sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-bold text-slate-900">
+                  Sign Out
+                </h3>
 
-        <p className="mt-1 text-sm text-slate-500">
-          Logout from your Buddy account on this device.
-        </p>
-      </div>
+                <p className="mt-1 text-sm text-slate-500">
+                  Logout from your Buddy account on this device.
+                </p>
+              </div>
 
-      <button
-        type="button"
-        onClick={handleLogout}
-        disabled={isLoggingOut}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-6 py-3 text-sm font-bold text-red-600 transition hover:border-red-300 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
-      >
-        {isLoggingOut ? (
-          <>
-            <Loader2 size={18} className="animate-spin" />
-            Logging Out...
-          </>
-        ) : (
-          <>
-            <LogOut size={18} />
-            Logout
-          </>
-        )}
-      </button>
-    </div>
-  </div>
-</section>
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={isLoggingOut}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-6 py-3 text-sm font-bold text-red-600 transition hover:border-red-300 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+              >
+                {isLoggingOut ? (
+                  <>
+                    <Loader2 size={18} className="animate-spin" />
+                    Logging Out...
+                  </>
+                ) : (
+                  <>
+                    <LogOut size={18} />
+                    Logout
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </section>
 
       </div>
     </main>

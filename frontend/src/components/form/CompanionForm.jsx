@@ -754,9 +754,7 @@ export default function CompanionForm() {
             Back
           </button>
 
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-blue-600">
-            <Sparkles size={24} />
-          </div>
+          
 
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">

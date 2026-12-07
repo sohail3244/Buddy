@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
 
 import {
   useCreateCompanionProfile,
@@ -211,8 +212,6 @@ export default function CompanionForm() {
   const [interestInput, setInterestInput] = useState("");
 
   // UI state
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [showPreview, setShowPreview] = useState(false);
   const [isInitialized, setIsInitialized] = useState(false);
 
@@ -266,8 +265,6 @@ export default function CompanionForm() {
       ...prev,
       [name]: value,
     }));
-
-    setError("");
   };
 
   const addItem = (field, value) => {
@@ -314,27 +311,27 @@ export default function CompanionForm() {
 
   const validateForm = () => {
     if (formData.bio.trim().length < 30) {
-      setError("Bio must contain at least 30 characters.");
+      toast.error("Bio must contain at least 30 characters.");
       return false;
     }
 
     if (formData.bio.length > 500) {
-      setError("Bio cannot exceed 500 characters.");
+      toast.error("Bio cannot exceed 500 characters.");
       return false;
     }
 
     if (formData.activities.length === 0) {
-      setError("Please select at least one activity.");
+      toast.error("Please select at least one activity.");
       return false;
     }
 
     if (!formData.languages.length) {
-      setError("Please add at least one language.");
+      toast.error("Please add at least one language.");
       return false;
     }
 
     if (!formData.interests.length) {
-      setError("Please add at least one interest.");
+      toast.error("Please add at least one interest.");
       return false;
     }
 
@@ -342,7 +339,7 @@ export default function CompanionForm() {
       !Number.isFinite(Number(formData.hourlyRate)) ||
       Number(formData.hourlyRate) <= 0
     ) {
-      setError("Please enter a valid hourly rate.");
+      toast.error("Please enter a valid hourly rate.");
       return false;
     }
 
@@ -356,18 +353,13 @@ export default function CompanionForm() {
   const handleSaveDraft = async (e) => {
     e.preventDefault();
 
-    setError("");
-    setSuccess("");
-
     if (!validateForm()) return;
 
     if (
       profileStatus &&
       !["DRAFT", "REJECTED"].includes(profileStatus)
     ) {
-      setError(
-        "This profile cannot be edited in its current status."
-      );
+      toast.error("This profile cannot be edited in its current status.");
       return;
     }
 
@@ -378,6 +370,8 @@ export default function CompanionForm() {
       activities: formData.activities,
       hourlyRate: Number(formData.hourlyRate),
     };
+
+    const toastId = toast.loading("Saving your draft...");
 
     try {
       let response;
@@ -397,16 +391,19 @@ export default function CompanionForm() {
       }
 
       setHasExistingProfile(true);
-      setSuccess("Your profile has been saved as a draft.");
+      toast.success("Your profile has been saved as a draft.", {
+        id: toastId,
+      });
       setShowPreview(true);
 
       await refetchProfile();
     } catch (err) {
-      setError(
+      toast.error(
         getErrorMessage(
           err,
           "Unable to save your draft. Please try again."
-        )
+        ),
+        { id: toastId }
       );
     }
   };
@@ -416,38 +413,37 @@ export default function CompanionForm() {
   // ============================================
 
   const handleFinalSubmit = async () => {
-    setError("");
-    setSuccess("");
-
     if (!hasExistingProfile) {
-      setError("Please save your profile as a draft first.");
+      toast.error("Please save your profile as a draft first.");
       return;
     }
 
     if (!["DRAFT", "REJECTED"].includes(profileStatus)) {
-      setError(
-        "Your profile cannot be submitted in its current status."
-      );
+      toast.error("Your profile cannot be submitted in its current status.");
       return;
     }
+
+    const toastId = toast.loading("Submitting your profile...");
 
     try {
       const response = await submitProfile.mutateAsync();
 
       setProfileStatus("PENDING");
 
-      setSuccess(
+      toast.success(
         response?.message ||
-          "Your profile has been submitted for admin approval."
+          "Your profile has been submitted for admin approval.",
+        { id: toastId }
       );
 
       await refetchProfile();
     } catch (err) {
-      setError(
+      toast.error(
         getErrorMessage(
           err,
           "Unable to submit your profile. Please try again."
-        )
+        ),
+        { id: toastId }
       );
     }
   };
@@ -708,8 +704,6 @@ export default function CompanionForm() {
               type="button"
               onClick={() => {
                 setShowPreview(false);
-                setSuccess("");
-                setError("");
               }}
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
@@ -779,27 +773,6 @@ export default function CompanionForm() {
             you for meaningful, friendly and non-sexual experiences.
           </p>
         </div>
-
-        {/* API Error / Success */}
-        {error && (
-          <div
-            role="alert"
-            className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-          >
-            <AlertCircle size={19} className="mt-0.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {success && (
-          <div
-            role="status"
-            className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
-          >
-            <CheckCircle2 size={19} className="mt-0.5 shrink-0" />
-            <span>{success}</span>
-          </div>
-        )}
 
         {isProfileError && (
           <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">

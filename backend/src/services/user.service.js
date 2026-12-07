@@ -448,6 +448,21 @@ const verificationUserSelect = {
   verificationSelfieKey: true,
   createdAt: true,
   rejectionReason: true,
+  registrationPayments: {
+    select: {
+      id: true,
+      amount: true,
+      currency: true,
+      razorpayOrderId: true,
+      razorpayPaymentId: true,
+      status: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
+  },
 };
 
 // Get Customer Verifications By Status

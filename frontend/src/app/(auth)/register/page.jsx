@@ -35,6 +35,10 @@ import {
   useCreateRegistrationOrder,
   useVerifyRegistrationPayment,
 } from "@/hooks/useRegistrationPayment";
+import {
+  useIndianCities,
+  useIndianStates,
+} from "@/hooks/useLocation";
 
 import { AuroraText } from "@/components/ui/aurora-text";
 
@@ -124,13 +128,15 @@ export default function RegisterPage() {
   const [isPaymentCompleted, setIsPaymentCompleted] =
     useState(false);
 
-  const [states, setStates] = useState([]);
-  const [cities, setCities] = useState([]);
-
-  const [statesLoading, setStatesLoading] = useState(false);
-  const [citiesLoading, setCitiesLoading] = useState(false);
-
   // ==================== API HOOKS ====================
+
+  const {
+    data: statesResponse,
+    isLoading: statesLoading,
+    isError: statesError,
+    error: statesQueryError,
+  } = useIndianStates();
+  const states = statesResponse?.data?.states || [];
 
   const {
     mutateAsync: register,
@@ -175,125 +181,29 @@ export default function RegisterPage() {
     acceptTerms: false,
   });
 
-  // ==================== FETCH STATES ====================
+  const {
+    data: citiesResponse,
+    isLoading: citiesLoading,
+    isError: citiesError,
+    error: citiesQueryError,
+  } = useIndianCities(formData.state);
+  const cities = citiesResponse?.data?.cities || [];
+
+  // ==================== LOCATION API ERRORS ====================
 
   useEffect(() => {
-    const controller = new AbortController();
-
-    const fetchStates = async () => {
-      setStatesLoading(true);
-
-      try {
-        const response = await fetch(
-          "https://countriesnow.space/api/v0.1/countries/states",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              country: "India",
-            }),
-            signal: controller.signal,
-          }
-        );
-
-        const result = await response.json();
-
-        if (!response.ok || result.error) {
-          throw new Error(
-            result.msg || "Unable to fetch states."
-          );
-        }
-
-        if (!controller.signal.aborted) {
-          setStates(
-            result.data.states
-              .map((state) => state.name)
-              .sort()
-          );
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          toast.error("Unable to load states.", {
-            id: "states-error",
-          });
-
-          console.error(error);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setStatesLoading(false);
-        }
-      }
-    };
-
-    fetchStates();
-
-    return () => controller.abort();
-  }, []);
-
-  // ==================== FETCH CITIES ====================
-
-  useEffect(() => {
-    setCities([]);
-
-    if (!formData.state) {
-      setCitiesLoading(false);
-      return;
+    if (statesError) {
+      toast.error("Unable to load states.", { id: "states-error" });
+      console.error("Failed to load Indian states:", statesQueryError);
     }
+  }, [statesError, statesQueryError]);
 
-    const controller = new AbortController();
-
-    const fetchCities = async () => {
-      setCitiesLoading(true);
-
-      try {
-        const response = await fetch(
-          "https://countriesnow.space/api/v0.1/countries/state/cities",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              country: "India",
-              state: formData.state,
-            }),
-            signal: controller.signal,
-          }
-        );
-
-        const result = await response.json();
-
-        if (!response.ok || result.error) {
-          throw new Error(
-            result.msg || "Unable to fetch cities."
-          );
-        }
-
-        if (!controller.signal.aborted) {
-          setCities([...new Set(result.data)].sort());
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          toast.error("Unable to load cities.", {
-            id: "cities-error",
-          });
-
-          console.error(error);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setCitiesLoading(false);
-        }
-      }
-    };
-
-    fetchCities();
-
-    return () => controller.abort();
-  }, [formData.state]);
+  useEffect(() => {
+    if (citiesError) {
+      toast.error("Unable to load cities.", { id: "cities-error" });
+      console.error("Failed to load Indian cities:", citiesQueryError);
+    }
+  }, [citiesError, citiesQueryError]);
 
   // ==================== CAMERA EFFECT ====================
 

@@ -42,6 +42,26 @@ export default function Page() {
         });
     };
 
+    const formatDateTime = (date) => {
+        if (!date) return "N/A";
+
+        return new Date(date).toLocaleString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+        });
+    };
+
+    const formatAmount = (amount, currency = "INR") => {
+        return new Intl.NumberFormat("en-IN", {
+            style: "currency",
+            currency,
+            maximumFractionDigits: 2,
+        }).format(Number(amount || 0) / 100);
+    };
+
     const handleVerification = async (status) => {
         if (!userId || !user) return;
 
@@ -217,6 +237,45 @@ export default function Page() {
                             value={user.verificationStatus}
                         />
                     </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <h2 className="mb-5 text-lg font-semibold text-slate-800">
+                        Registration Payment
+                    </h2>
+
+                    {user.registrationPayments?.length > 0 ? (
+                        <div className="space-y-4">
+                            {user.registrationPayments.map((payment) => (
+                                <div
+                                    key={payment.id}
+                                    className="grid grid-cols-1 gap-4 rounded-lg bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-3"
+                                >
+                                    <Detail
+                                        label="Amount"
+                                        value={formatAmount(payment.amount, payment.currency)}
+                                    />
+                                    <Detail label="Status" value={payment.status} />
+                                    <Detail
+                                        label="Payment Date"
+                                        value={formatDateTime(payment.updatedAt)}
+                                    />
+                                    <Detail
+                                        label="Razorpay Order ID"
+                                        value={payment.razorpayOrderId}
+                                    />
+                                    <Detail
+                                        label="Razorpay Payment ID"
+                                        value={payment.razorpayPaymentId}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
+                            No registration payment details found.
+                        </p>
+                    )}
                 </div>
 
                 {user.verificationStatus === "REJECTED" && (

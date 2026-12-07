@@ -9,6 +9,8 @@
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
     "db:migrate": "prisma migrate dev",
+    "db:push": "prisma db push",
+    "db:seed:locations": "node prisma/seed-locations.js",
     "db:studio": "prisma studio",
     "db:seed": "prisma db seed"
   },

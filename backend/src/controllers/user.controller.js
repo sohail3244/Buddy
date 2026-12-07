@@ -84,14 +84,12 @@ export const register = async (req, res) => {
 // POST /users/verify-registration-otp
 export const verifyRegistrationOtp = async (req, res) => {
   try {
-    const customer = await UserService.verifyRegistrationOtp(req.body);
+    const result = await UserService.verifyRegistrationOtp(req.body);
 
-    return res.status(201).json({
+    return res.status(200).json({
       success: true,
-      message: "Customer registered successfully",
-      data: {
-        user: customer,
-      },
+      message: "OTP verified successfully. Please complete registration payment",
+      data: result,
     });
   } catch (error) {
     return handleError(res, error);

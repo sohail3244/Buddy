@@ -24,6 +24,12 @@ enum IdentityVerificationStatus {
   REJECTED
 }
 
+enum RegistrationPaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
 enum Gender {
   MALE
   FEMALE
@@ -100,7 +106,8 @@ model User {
   companionProfile          CompanionProfile?
   reviewedCompanionProfiles CompanionProfile[] @relation("CompanionProfileReviewer")
 
-  customerBookings Booking[] @relation("CustomerBookings")
+  customerBookings     Booking[]             @relation("CustomerBookings")
+  registrationPayments RegistrationPayment[]
 
   lastLoginAt DateTime?
   createdAt   DateTime  @default(now())
@@ -137,6 +144,10 @@ model PendingCustomerRegistration {
   attempts      Int      @default(0)
   lastOtpSentAt DateTime @default(now())
 
+  otpVerifiedAt DateTime?
+
+  registrationPayments RegistrationPayment[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -147,9 +158,9 @@ model CompanionProfile {
   id     String @id @default(uuid())
   userId String @unique
 
-  bio       String @db.Text
-  languages Json?
-  interests Json?
+  bio        String @db.Text
+  languages  Json?
+  interests  Json?
   activities Json?
 
   hourlyRate Decimal @db.Decimal(10, 2)
@@ -253,6 +264,32 @@ model CompanionBlockedDate {
 
   @@unique([companionProfileId, blockedDate])
   @@index([companionProfileId, blockedDate])
+}
+
+model RegistrationPayment {
+  id String @id @default(uuid())
+
+  pendingRegistrationId String?
+  userId                String?
+
+  amount   Int    @default(1000)
+  currency String @default("INR")
+
+  razorpayOrderId   String  @unique
+  razorpayPaymentId String? @unique
+  razorpaySignature String? @db.VarChar(500)
+
+  status RegistrationPaymentStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  pendingRegistration PendingCustomerRegistration? @relation(fields: [pendingRegistrationId], references: [id], onDelete: SetNull)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([pendingRegistrationId, status])
+  @@index([userId])
 }
 
 model RefreshToken {

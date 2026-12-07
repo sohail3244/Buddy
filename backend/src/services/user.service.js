@@ -206,8 +206,21 @@ export const registerCustomer = async (data) => {
 };
 
 // Step 2: Verify OTP and create actual customer
+
 export const verifyRegistrationOtp = async ({ email, otp }) => {
   const pending = await getPendingRegistration(email);
+
+  // Return the existing verified registration
+  if (pending.otpVerifiedAt) {
+    return {
+      pendingRegistrationId: pending.id,
+      email: pending.email,
+      otpVerified: true,
+      paymentRequired: true,
+      amount: 10,
+      currency: "INR",
+    };
+  }
 
   if (pending.expiresAt <= new Date()) {
     await prisma.pendingCustomerRegistration.delete({
@@ -255,46 +268,34 @@ export const verifyRegistrationOtp = async ({ email, otp }) => {
     );
   }
 
-  await checkExistingCustomer(pending.email, pending.mobileNumber);
+  await checkExistingCustomer(
+    pending.email,
+    pending.mobileNumber
+  );
 
-  const customer = await prisma.$transaction(async (tx) => {
-    const createdUser = await tx.user.create({
-      data: {
-        name: `${pending.firstName} ${pending.lastName}`,
-        firstName: pending.firstName,
-        lastName: pending.lastName,
-        email: pending.email,
-        phone: pending.mobileNumber,
-        mobileNumber: pending.mobileNumber,
-        passwordHash: pending.passwordHash,
-        role: "CUSTOMER",
-        status: "ACTIVE",
-        emailVerified: true,
-        dateOfBirth: pending.dateOfBirth,
-        gender: pending.gender,
-        latitude: pending.latitude,
-        longitude: pending.longitude,
-        state: pending.state,
-        city: pending.city,
-
-        // Customer media
-        profilePhoto: pending.profilePhoto,
-        galleryPhotos: pending.galleryPhotos,
-        verificationSelfieKey: pending.verificationSelfieKey,
-        verificationStatus: "PENDING",
-      },
-      select: publicUserSelect,
-    });
-
-    await tx.pendingCustomerRegistration.delete({
+  const verifiedRegistration =
+    await prisma.pendingCustomerRegistration.update({
       where: { id: pending.id },
+      data: {
+        otpVerifiedAt: new Date(),
+      },
+      select: {
+        id: true,
+        email: true,
+        otpVerifiedAt: true,
+      },
     });
 
-    return createdUser;
-  });
-
-  return customer;
+  return {
+    pendingRegistrationId: verifiedRegistration.id,
+    email: verifiedRegistration.email,
+    otpVerified: true,
+    paymentRequired: true,
+    amount: 10,
+    currency: "INR",
+  };
 };
+
 
 // Step 3: Resend OTP
 export const resendRegistrationOtp = async ({ email }) => {
@@ -328,6 +329,7 @@ export const resendRegistrationOtp = async ({ email }) => {
       expiresAt: otpData.expiresAt,
       attempts: 0,
       lastOtpSentAt: new Date(),
+      otpVerifiedAt: null,
     },
   });
 

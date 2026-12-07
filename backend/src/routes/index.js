@@ -4,6 +4,7 @@ import userRoutes from "./user.routes.js";
 import companionRoutes from "./companion.routes.js";
 import bookingRoutes from "./booking.routes.js";
 import availabilityRoutes from "./availability.routes.js";
+import registrationPaymentRoutes from "./registration-payment.routes.js";
 
 
 
@@ -15,6 +16,7 @@ router.use("/users", userRoutes);
 router.use("/companions", companionRoutes);
 router.use("/bookings", bookingRoutes);
 router.use("/availability", availabilityRoutes);
+router.use("/registration-payments", registrationPaymentRoutes);
 
 
 export default router;

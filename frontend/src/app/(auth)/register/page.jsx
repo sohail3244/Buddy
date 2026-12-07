@@ -28,8 +28,28 @@ import {
   useVerifyEmailOtp,
   useResendEmailOtp,
 } from "@/hooks/useAuth";
+import { useCreateRegistrationOrder, useVerifyRegistrationPayment } from "@/hooks/useRegistrationPayment";
+
+const loadRazorpayScript = () => {
+  return new Promise((resolve) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
+
+    const script = document.createElement("script");
+
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+
+    document.body.appendChild(script);
+  });
+};
 
 export default function RegisterPage() {
+
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
@@ -64,6 +84,21 @@ export default function RegisterPage() {
 
   const { mutateAsync: resendEmailOtp, isPending: isResendingOtp } =
     useResendEmailOtp();
+
+  const [pendingRegistrationId, setPendingRegistrationId] = useState("");
+  const [isPaymentPending, setIsPaymentPending] = useState(false);
+  const [isPaymentCompleted, setIsPaymentCompleted] = useState(false);
+  const [paymentError, setPaymentError] = useState("");
+
+  const {
+    mutateAsync: createRegistrationOrder,
+    isPending: isCreatingOrder,
+  } = useCreateRegistrationOrder();
+
+  const {
+    mutateAsync: verifyRegistrationPayment,
+    isPending: isVerifyingPayment,
+  } = useVerifyRegistrationPayment();
 
   const [formData, setFormData] = useState({
     firstName: "",
@@ -267,6 +302,102 @@ export default function RegisterPage() {
     );
   };
 
+  // Create order and open Razorpay Checkout
+  const handleRegistrationPayment = async (registrationId) => {
+    setPaymentError("");
+
+    try {
+      const isScriptLoaded = await loadRazorpayScript();
+
+      if (!isScriptLoaded) {
+        throw new Error("Unable to load Razorpay Checkout. Please try again.");
+      }
+
+      const orderResponse = await createRegistrationOrder({
+        pendingRegistrationId: registrationId,
+      });
+
+      const order = orderResponse?.data;
+
+      if (!order?.orderId || !order?.keyId) {
+        throw new Error("Invalid payment order response.");
+      }
+
+      const options = {
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency,
+        name: "RentalGF-BF",
+        description: "Customer Registration Verification",
+        order_id: order.orderId,
+
+        prefill: {
+          name: `${formData.firstName} ${formData.lastName}`,
+          email: formData.email.trim().toLowerCase(),
+          contact: formData.mobileNumber.trim(),
+        },
+
+        theme: {
+          color: "#2563EB",
+        },
+
+        handler: async (paymentResponse) => {
+          try {
+            setPaymentError("");
+
+            const verificationResponse =
+              await verifyRegistrationPayment({
+                pendingRegistrationId: registrationId,
+                razorpay_order_id: paymentResponse.razorpay_order_id,
+                razorpay_payment_id: paymentResponse.razorpay_payment_id,
+                razorpay_signature: paymentResponse.razorpay_signature,
+              });
+
+            if (
+              verificationResponse?.data?.paymentStatus !== "PAID"
+            ) {
+              throw new Error("Payment verification failed.");
+            }
+
+            setIsPaymentPending(false);
+            setIsPaymentCompleted(true);
+            setIsEmailVerified(true);
+            setSuccessMessage("Registration completed successfully.");
+          } catch (error) {
+            setPaymentError(
+              error.response?.data?.message ||
+              error.message ||
+              "Payment verification failed. Please contact support if money was deducted."
+            );
+          }
+        },
+
+        modal: {
+          ondismiss: () => {
+            setPaymentError("Payment was cancelled. You can try again.");
+          },
+        },
+      };
+
+      const razorpayInstance = new window.Razorpay(options);
+
+      razorpayInstance.on("payment.failed", (response) => {
+        setPaymentError(
+          response.error?.description ||
+          "Payment failed. Please try again."
+        );
+      });
+
+      razorpayInstance.open();
+    } catch (error) {
+      setPaymentError(
+        error.response?.data?.message ||
+        error.message ||
+        "Unable to initiate registration payment."
+      );
+    }
+  };
+
   // Register Customer
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -352,7 +483,7 @@ export default function RegisterPage() {
     } catch (error) {
       setSubmitError(
         error.response?.data?.message ||
-          "Unable to create your account. Please try again.",
+        "Unable to create your account. Please try again.",
       );
     }
   };
@@ -363,6 +494,7 @@ export default function RegisterPage() {
 
     setOtpError("");
     setOtpSuccess("");
+    setPaymentError("");
 
     if (!/^\d{6}$/.test(otp)) {
       setOtpError("Please enter a valid 6-digit OTP.");
@@ -375,16 +507,33 @@ export default function RegisterPage() {
         otp: otp.trim(),
       });
 
-      setOtpSuccess(response?.message || "Email verified successfully.");
+      const registrationId =
+        response?.data?.pendingRegistrationId ||
+        response?.pendingRegistrationId;
+
+      if (!registrationId) {
+        throw new Error(
+          "Registration ID not received after OTP verification."
+        );
+      }
+
+      setPendingRegistrationId(registrationId);
+      setOtpSuccess("Email verified successfully.");
 
       setShowOtpForm(false);
-      setIsEmailVerified(true);
+      setIsPaymentPending(true);
+      setIsEmailVerified(false);
 
-      setSuccessMessage("Your email has been verified successfully.");
+      setSuccessMessage(
+        "Email verified successfully. Please complete your registration payment."
+      );
+
+      // Do not open Razorpay here.
     } catch (error) {
       setOtpError(
         error.response?.data?.message ||
-          "Invalid or expired OTP. Please try again.",
+        error.message ||
+        "Unable to verify OTP. Please try again."
       );
     }
   };
@@ -407,7 +556,7 @@ export default function RegisterPage() {
     } catch (error) {
       setOtpError(
         error.response?.data?.message ||
-          "Unable to resend OTP. Please try again.",
+        "Unable to resend OTP. Please try again.",
       );
     }
   };
@@ -536,7 +685,7 @@ export default function RegisterPage() {
           </div>
 
           {/* Registration Form */}
-          {!showOtpForm && !isEmailVerified && (
+          {!showOtpForm && !isEmailVerified && !isPaymentPending && (
             <form onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
               {submitError && (
                 <div
@@ -1259,7 +1408,7 @@ export default function RegisterPage() {
 
               <div>
                 <h3 className="text-xl font-extrabold text-slate-900">
-                  Email verified successfully!
+                  Registration completed successfully!
                 </h3>
 
                 <p className="mt-3 text-sm leading-6 text-slate-500">
@@ -1267,7 +1416,7 @@ export default function RegisterPage() {
                   <span className="font-semibold text-slate-700">
                     {formData.email}
                   </span>{" "}
-                  has been verified. You can now log in to your account.
+                  has been verified. Your registration and ₹10 verification payment have been completed successfully.
                 </p>
               </div>
 
@@ -1278,6 +1427,76 @@ export default function RegisterPage() {
                 Continue to Login
                 <ArrowRight size={18} />
               </Link>
+            </div>
+          )}
+
+          {/* Registration Payment Screen */}
+          {isPaymentPending && !isPaymentCompleted && (
+            <div className="space-y-6 text-center">
+              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+                <ShieldCheck size={42} />
+              </div>
+
+              <div>
+                <h3 className="text-xl font-extrabold text-slate-900">
+                  Complete Your Registration
+                </h3>
+
+                <p className="mt-3 text-sm leading-6 text-slate-500">
+                  Your email has been verified. Complete the one-time
+                  registration verification payment to activate your account.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-blue-100 bg-blue-50 p-5">
+                <p className="text-sm font-medium text-blue-700">
+                  Registration Verification Charge
+                </p>
+
+                <p className="mt-2 text-3xl font-extrabold text-slate-900">
+                  ₹10
+                </p>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  One-time payment
+                </p>
+              </div>
+
+              {paymentError && (
+                <div
+                  className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-600"
+                  role="alert"
+                >
+                  {paymentError}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleRegistrationPayment(pendingRegistrationId)}
+                disabled={
+                  isCreatingOrder ||
+                  isVerifyingPayment ||
+                  !pendingRegistrationId
+                }
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 text-sm font-bold text-white shadow-lg transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isCreatingOrder || isVerifyingPayment ? (
+                  <>
+                    <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    Processing...
+                  </>
+                ) : (
+                  <>
+                    Pay ₹10 & Complete Registration
+                    <ArrowRight size={18} />
+                  </>
+                )}
+              </button>
+
+              <p className="text-xs text-slate-400">
+                Secure payment powered by Razorpay.
+              </p>
             </div>
           )}
         </div>

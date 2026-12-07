@@ -5,6 +5,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   CalendarDays,
+  ExternalLink,
   Clock3,
   MapPin,
   Search,
@@ -159,12 +160,58 @@ const getPersonImage = (booking, isIncoming) => {
     );
   }
 
-  return booking?.companionProfile?.profilePhoto || null;
+  return (
+    booking?.companionProfile?.user?.profilePhoto ||
+    booking?.companionProfile?.profilePhoto ||
+    null
+  );
 };
 
 // ============================================
 // STATUS BADGE
 // ============================================
+
+function ViewLocationButton({ booking }) {
+  if (
+    booking?.latitude == null ||
+    booking?.longitude == null ||
+    String(booking.latitude).trim() === "" ||
+    String(booking.longitude).trim() === ""
+  ) {
+    return null;
+  }
+
+  const latitude = Number(booking.latitude);
+  const longitude = Number(booking.longitude);
+
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    return null;
+  }
+
+  const mapUrl = `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
+
+  return (
+    <a
+      href={mapUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-bold text-blue-600 transition hover:bg-blue-100 active:scale-95 sm:text-sm"
+    >
+      <MapPin size={16} />
+
+      View Location
+
+      <ExternalLink size={14} />
+    </a>
+  );
+}
 
 function StatusBadge({ status }) {
   return (
@@ -337,12 +384,16 @@ function BookingDetailsSheet({ bookingId, onClose }) {
                   value={formatAmount(booking.totalAmount)}
                 />
 
-                <div className="col-span-2">
+                <div className="col-span-2 space-y-3">
+
                   <DetailItem
                     icon={<MapPin size={16} />}
                     label="Meeting location"
                     value={booking.meetingLocation}
                   />
+
+                  <ViewLocationButton booking={booking} />
+
                 </div>
               </div>
 
@@ -512,6 +563,11 @@ function BookingCard({
             </p>
           </div>
         )}
+        {/* View Meeting Location */}
+
+        <div className="mt-3 empty:hidden">
+          <ViewLocationButton booking={booking} />
+        </div>
 
         <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
           <button
@@ -637,8 +693,8 @@ export default function BookingsPage() {
       activeTab === "REQUESTS"
         ? incomingRequests
         : activeTab === "MY_BOOKINGS"
-        ? myBookings
-        : [...myBookings, ...incomingRequests];
+          ? myBookings
+          : [...myBookings, ...incomingRequests];
 
     if (statusFilter !== "ALL") {
       list = list.filter((booking) => booking.status === statusFilter);
@@ -743,20 +799,18 @@ export default function BookingsPage() {
         setActiveTab(key);
         setStatusFilter("ALL");
       }}
-      className={`flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-bold transition sm:text-sm ${
-        activeTab === key
-          ? "bg-blue-600 text-white shadow-sm"
-          : "bg-transparent text-slate-500 hover:bg-slate-100"
-      }`}
+      className={`flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-bold transition sm:text-sm ${activeTab === key
+        ? "bg-blue-600 text-white shadow-sm"
+        : "bg-transparent text-slate-500 hover:bg-slate-100"
+        }`}
     >
       {label}
 
       <span
-        className={`rounded-full px-2 py-0.5 text-[10px] ${
-          activeTab === key
-            ? "bg-white/20 text-white"
-            : "bg-slate-200 text-slate-600"
-        }`}
+        className={`rounded-full px-2 py-0.5 text-[10px] ${activeTab === key
+          ? "bg-white/20 text-white"
+          : "bg-slate-200 text-slate-600"
+          }`}
       >
         {count}
       </span>
@@ -956,15 +1010,15 @@ export default function BookingsPage() {
               search || statusFilter !== "ALL"
                 ? "No matching bookings"
                 : activeTab === "REQUESTS"
-                ? "No booking requests"
-                : "No bookings yet"
+                  ? "No booking requests"
+                  : "No bookings yet"
             }
             description={
               search || statusFilter !== "ALL"
                 ? "Try changing your search or status filter."
                 : activeTab === "REQUESTS"
-                ? "Booking requests for your companion profile will appear here."
-                : "Explore companions and book an activity to see your bookings here."
+                  ? "Booking requests for your companion profile will appear here."
+                  : "Explore companions and book an activity to see your bookings here."
             }
             showExplore={activeTab !== "REQUESTS"}
           />

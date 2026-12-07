@@ -11,11 +11,24 @@ const bookingInclude = {
   companionProfile: {
     select: {
       id: true,
-      displayName: true,
-      profilePhoto: true,
-      city: true,
-      state: true,
       userId: true,
+      user: {
+        select: {
+          id: true,
+          name: true,
+          profilePhoto: true,
+          city: true,
+          state: true,
+        },
+      },
+    },
+  },
+
+  customer: {
+    select: {
+      id: true,
+      name: true,
+      profilePhoto: true,
     },
   },
 };
@@ -77,6 +90,26 @@ const checkBookingConflict = async (
 // ============================================
 
 export const createBooking = async (customerId, data) => {
+  const { latitude, longitude } = data;
+
+  const hasLocation =
+    latitude != null || longitude != null;
+
+  if (
+    hasLocation &&
+    (
+      typeof latitude !== "number" ||
+      typeof longitude !== "number" ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    )
+  ) {
+    throw createError("Invalid geo location", 400);
+  }
   const companionProfile = await prisma.companionProfile.findFirst({
     where: {
       id: data.companionProfileId,
@@ -139,6 +172,10 @@ export const createBooking = async (customerId, data) => {
       meetingLocation: data.meetingLocation,
       customerNote: data.customerNote || null,
 
+      // Geo Location
+      latitude: data.latitude ?? null,
+      longitude: data.longitude ?? null,
+
       status: "PENDING",
     },
     include: bookingInclude,
@@ -191,15 +228,7 @@ export const getMyBookings = async (userId, filters) => {
       orderBy: {
         [sortBy]: sortOrder,
       },
-      include: {
-        ...bookingInclude,
-        customer: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include: bookingInclude,
     }),
 
     prisma.booking.count({
@@ -230,15 +259,7 @@ export const getBookingById = async (bookingId, user) => {
     where: {
       id: bookingId,
     },
-    include: {
-      ...bookingInclude,
-      customer: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
-    },
+    include: bookingInclude,
   });
 
   if (!booking) {
@@ -403,8 +424,10 @@ export const getAllBookings = async (filters) => {
         },
         {
           companionProfile: {
-            displayName: {
-              contains: search,
+            user: {
+              name: {
+                contains: search,
+              },
             },
           },
         },
@@ -428,6 +451,7 @@ export const getAllBookings = async (filters) => {
           select: {
             id: true,
             name: true,
+            profilePhoto: true,
             email: true,
             phone: true,
           },

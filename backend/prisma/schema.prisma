@@ -223,6 +223,10 @@ model Booking {
   meetingLocation String  @db.VarChar(500)
   customerNote    String? @db.Text
 
+  // Meeting Geo Location
+  latitude  Decimal? @db.Decimal(10, 7)
+  longitude Decimal? @db.Decimal(10, 7)
+
   // Booking status
   status             BookingStatus @default(PENDING)
   rejectionReason    String?       @db.Text

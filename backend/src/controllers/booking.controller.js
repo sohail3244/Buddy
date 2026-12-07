@@ -3,12 +3,27 @@ import * as BookingService from "../services/booking.service.js";
 
 const handleError = (res, error) => {
   console.error("Booking API Error:", error);
+  console.error("Error Message:", error.message);
+  console.error("Error Code:", error.code);
+  console.error("Error Meta:", error.meta);
+  console.error("Error Stack:", error.stack);
+
+  const isDevelopment =
+    process.env.NODE_ENV === "development";
 
   return res.status(error.statusCode || 500).json({
     success: false,
+
     message: error.statusCode
       ? error.message
-      : "Internal server error",
+      : isDevelopment
+        ? error.message
+        : "Internal server error",
+
+    ...(isDevelopment && {
+      code: error.code || null,
+      meta: error.meta || null,
+    }),
   });
 };
 

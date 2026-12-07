@@ -1,9 +1,11 @@
-
 "use client";
 
 import React, { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import toast from "react-hot-toast";
+import dynamic from "next/dynamic";
+
 import {
   ArrowLeft,
   MapPin,
@@ -15,6 +17,8 @@ import {
   Loader2,
   Users,
   X,
+  LocateFixed,
+  CheckCircle2,
 } from "lucide-react";
 
 import { usePublicCompanionById } from "@/hooks/useCompanion";
@@ -24,13 +28,30 @@ import { useCreateBooking } from "@/hooks/useBooking";
 // HELPERS
 // ============================================
 
+const LocationPicker = dynamic(
+  () => import("@/components/LocationPicker"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-75 items-center justify-center rounded-xl bg-slate-100">
+        <Loader2
+          size={28}
+          className="animate-spin text-blue-600"
+        />
+      </div>
+    ),
+  }
+);
 
 const getProfile = (response) => {
   const data = response?.data;
 
   // Axios response containing API response
   if (data?.data?.profile) return data.data.profile;
-  if (data?.data?.companionProfile) return data.data.companionProfile;
+
+  if (data?.data?.companionProfile) {
+    return data.data.companionProfile;
+  }
 
   if (data?.data && !Array.isArray(data.data)) {
     return data.data;
@@ -38,7 +59,10 @@ const getProfile = (response) => {
 
   // API response body directly
   if (data?.profile) return data.profile;
-  if (data?.companionProfile) return data.companionProfile;
+
+  if (data?.companionProfile) {
+    return data.companionProfile;
+  }
 
   // Direct companion profile object
   if (data?.id && data?.user) {
@@ -48,12 +72,18 @@ const getProfile = (response) => {
   return null;
 };
 
-
 const getLocalDate = () => {
   const date = new Date();
+
   const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
+
+  const month = String(
+    date.getMonth() + 1
+  ).padStart(2, "0");
+
+  const day = String(
+    date.getDate()
+  ).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
 };
@@ -63,24 +93,83 @@ const formatPrice = (price) => {
 };
 
 // ============================================
+// ERROR MESSAGE HELPER
+// ============================================
+
+const getErrorMessage = (error) => {
+  const message = error?.response?.data?.message;
+
+  if (error?.code === "ERR_NETWORK") {
+    return "Network error. Please check your internet connection.";
+  }
+
+  if (
+    error?.code === "ECONNABORTED" ||
+    error?.code === "ETIMEDOUT"
+  ) {
+    return "Request timed out. Please try again.";
+  }
+
+  if (error?.response?.status >= 500) {
+    return "Unable to create booking. Please try again.";
+  }
+
+  if (Array.isArray(message)) {
+    return message.join(". ");
+  }
+
+  if (typeof message === "string" && message.trim()) {
+    return message;
+  }
+
+  return (
+    error?.message ||
+    "Unable to create booking. Please try again."
+  );
+};
+
+// ============================================
 // MAIN COMPONENT
 // ============================================
 
 export default function CompanionDetailPage() {
   const params = useParams();
+
   const id = params.id;
 
-  // Booking Form State
-  const [showBookingForm, setShowBookingForm] = useState(false);
-  const [bookingDate, setBookingDate] = useState("");
-  const [bookingTime, setBookingTime] = useState("");
-  const [durationMinutes, setDurationMinutes] = useState("120");
-  const [meetingLocation, setMeetingLocation] = useState("");
-  const [customerNote, setCustomerNote] = useState("");
-  const [bookingSuccess, setBookingSuccess] = useState("");
-  const [bookingValidationError, setBookingValidationError] = useState("");
+  // ==========================================
+  // BOOKING FORM STATE
+  // ==========================================
 
-  // Companion API
+  const [showBookingForm, setShowBookingForm] =
+    useState(false);
+
+  const [bookingDate, setBookingDate] =
+    useState("");
+
+  const [bookingTime, setBookingTime] =
+    useState("");
+
+  const [durationMinutes, setDurationMinutes] =
+    useState("120");
+
+  const [meetingLocation, setMeetingLocation] =
+    useState("");
+
+  const [customerNote, setCustomerNote] =
+    useState("");
+
+  const [latitude, setLatitude] = useState(null);
+
+  const [longitude, setLongitude] = useState(null);
+
+  const [showMap, setShowMap] = useState(false);
+
+  const [draftLocation, setDraftLocation] = useState(null);
+  // ==========================================
+  // COMPANION API
+  // ==========================================
+
   const {
     data,
     isLoading,
@@ -88,48 +177,135 @@ export default function CompanionDetailPage() {
     refetch,
   } = usePublicCompanionById(id);
 
-  // Booking API
+  // ==========================================
+  // BOOKING API
+  // ==========================================
+
   const {
     mutate: createBooking,
     isPending: isBookingPending,
-    error: bookingError,
   } = useCreateBooking();
 
   const companion = getProfile(data);
 
-  // ============================================
+  // ==========================================
+  // NATIVE FORM VALIDATION
+  // ==========================================
+
+  const handleInvalid = (event) => {
+    event.preventDefault();
+
+    const field = event.target;
+
+    const firstInvalid =
+      field.form?.querySelector(":invalid");
+
+    if (
+      firstInvalid &&
+      firstInvalid !== field
+    ) {
+      return;
+    }
+
+    toast.error(field.validationMessage, {
+      id: "booking-validation",
+    });
+
+    field.focus();
+  };
+
+  // ==========================================
   // BOOKING SUBMIT
-  // ============================================
+  // ==========================================
+
+  const handleOpenMap = () => {
+    setDraftLocation(
+      latitude !== null && longitude !== null
+        ? { latitude, longitude }
+        : null
+    );
+
+    setShowMap(true);
+  };
+
+  const handleLocationSelect = (location) => {
+    setDraftLocation(location);
+  };
+
+  const handleConfirmLocation = () => {
+    if (!draftLocation) {
+      toast.error("Please select a location on the map.");
+      return;
+    }
+
+    setLatitude(draftLocation.latitude);
+    setLongitude(draftLocation.longitude);
+
+    setShowMap(false);
+    setDraftLocation(null);
+
+    toast.success("Meeting location selected successfully.");
+  };
+
+  const handleCloseMap = () => {
+    setShowMap(false);
+    setDraftLocation(null);
+  };
+
+  const handleRemoveLocation = () => {
+    setLatitude(null);
+    setLongitude(null);
+    setDraftLocation(null);
+    setShowMap(false);
+
+    toast.success("Location removed successfully.");
+  };
 
   const handleBookingSubmit = (e) => {
     e.preventDefault();
 
-    setBookingValidationError("");
-    setBookingSuccess("");
+    if (showMap) {
+      toast.error("Please confirm or close the map.");
+      return;
+    }
 
-    if (!bookingDate || !bookingTime || !meetingLocation.trim()) {
-      setBookingValidationError("Please fill in all required fields.");
+    if (
+      !bookingDate ||
+      !bookingTime ||
+      !meetingLocation.trim()
+    ) {
+      toast.error(
+        "Please fill in all required fields."
+      );
+
       return;
     }
 
     if (!companion?.id) {
-      setBookingValidationError("Companion profile is unavailable.");
+      toast.error(
+        "Companion profile is unavailable."
+      );
+
       return;
     }
 
-    const startsAt = new Date(`${bookingDate}T${bookingTime}`);
+    const startsAt = new Date(
+      `${bookingDate}T${bookingTime}`
+    );
 
     if (Number.isNaN(startsAt.getTime())) {
-      setBookingValidationError(
+      toast.error(
         "Please select a valid booking date and time."
       );
+
       return;
     }
 
     if (startsAt <= new Date()) {
-      setBookingValidationError(
+      toast.error(
         "Please select a future date and time."
       );
+
       return;
     }
 
@@ -139,27 +315,71 @@ export default function CompanionDetailPage() {
       durationMinutes: Number(durationMinutes),
       meetingLocation: meetingLocation.trim(),
       customerNote: customerNote.trim(),
+
+      latitude,
+      longitude,
     };
+
+    // Loading toast
+    const toastId = toast.loading(
+      "Creating your booking..."
+    );
 
     createBooking(payload, {
       onSuccess: () => {
-        setBookingSuccess(
-          "Your booking request has been submitted successfully."
+        toast.success(
+          (t) => (
+            <div>
+              <p>
+                Your booking request has been submitted
+                successfully.
+              </p>
+
+              <Link
+                href="/buddy/bookings"
+                onClick={() => toast.dismiss(t.id)}
+                className="mt-2 inline-block text-xs font-semibold underline"
+              >
+                View My Bookings
+              </Link>
+            </div>
+          ),
+          {
+            id: toastId,
+          }
         );
 
         setShowBookingForm(false);
+
         setBookingDate("");
+
         setBookingTime("");
+
         setDurationMinutes("120");
+
         setMeetingLocation("");
+
         setCustomerNote("");
+        setLatitude(null);
+        setLongitude(null);
+        setShowMap(false);
+        setDraftLocation(null);
+      },
+
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error),
+          {
+            id: toastId,
+          }
+        );
       },
     });
   };
 
-  // ============================================
+  // ==========================================
   // LOADING STATE
-  // ============================================
+  // ==========================================
 
   if (isLoading) {
     return (
@@ -178,24 +398,30 @@ export default function CompanionDetailPage() {
     );
   }
 
-  // ============================================
+  // ==========================================
   // ERROR STATE
-  // ============================================
+  // ==========================================
 
   if (isError || !companion) {
     return (
       <div className="flex min-h-[70vh] flex-col items-center justify-center bg-slate-50 px-4 text-center">
-        <Users size={55} className="text-slate-300" />
+
+        <Users
+          size={55}
+          className="text-slate-300"
+        />
 
         <h2 className="mt-4 text-xl font-bold text-slate-900">
           Companion Not Found
         </h2>
 
         <p className="mt-2 text-sm text-slate-500">
-          This companion profile is unavailable or could not be loaded.
+          This companion profile is unavailable or
+          could not be loaded.
         </p>
 
         <div className="mt-6 flex gap-3">
+
           <button
             type="button"
             onClick={() => refetch()}
@@ -210,49 +436,71 @@ export default function CompanionDetailPage() {
           >
             Back to Home
           </Link>
+
         </div>
+
       </div>
     );
   }
 
-  // ============================================
+  // ==========================================
   // PROFILE DATA
-  // ============================================
+  // ==========================================
 
   const companionUser = companion.user || {};
 
   const displayName =
-    companionUser.name || companion.displayName || "Companion";
+    companionUser.name ||
+    companion.displayName ||
+    "Companion";
 
   const profilePhoto =
-    companionUser.profilePhoto || companion.profilePhoto || null;
+    companionUser.profilePhoto ||
+    companion.profilePhoto ||
+    null;
 
   const gender =
-    companionUser.gender || companion.gender || null;
+    companionUser.gender ||
+    companion.gender ||
+    null;
 
   const city =
-    companionUser.city || companion.city || null;
+    companionUser.city ||
+    companion.city ||
+    null;
 
   const state =
-    companionUser.state || companion.state || null;
+    companionUser.state ||
+    companion.state ||
+    null;
 
-  const galleryPhotos = Array.isArray(companionUser.galleryPhotos)
+  const galleryPhotos = Array.isArray(
+    companionUser.galleryPhotos
+  )
     ? companionUser.galleryPhotos
     : [];
 
-  const activities = Array.isArray(companion.activities)
+  const activities = Array.isArray(
+    companion.activities
+  )
     ? companion.activities
     : [];
 
-  const languages = Array.isArray(companion.languages)
+  const languages = Array.isArray(
+    companion.languages
+  )
     ? companion.languages
     : [];
 
-  const interests = Array.isArray(companion.interests)
+  const interests = Array.isArray(
+    companion.interests
+  )
     ? companion.interests
     : [];
 
-  const gallery = Array.isArray(companion.gallery)
+  const gallery = Array.isArray(
+    companion.gallery
+  )
     ? companion.gallery
     : [];
 
@@ -271,228 +519,329 @@ export default function CompanionDetailPage() {
     Number(companion.hourlyRate || 0) *
     (Number(durationMinutes) / 60);
 
-  // ============================================
+  // ==========================================
   // RENDER
-  // ============================================
+  // ==========================================
 
   return (
     <div className="min-h-screen bg-slate-50">
+
       <div className="mx-auto max-w-7xl px-4 py-6 sm:py-10">
 
         {/* Back Button */}
+
         <Link
           href="/buddy"
           className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition hover:text-blue-600"
         >
           <ArrowLeft size={18} />
+
           Back to Companions
         </Link>
 
-        {/* Booking Success Message */}
-        {bookingSuccess && (
-          <div className="mb-6 flex items-start justify-between gap-3 rounded-2xl border border-green-200 bg-green-50 p-4">
-            <div>
-              <p className="font-semibold text-green-800">
-                Booking Request Submitted!
-              </p>
+        {/* ================================= */}
+        {/* MAIN PROFILE */}
+        {/* ================================= */}
 
-              <p className="mt-1 text-sm text-green-700">
-                {bookingSuccess}
-              </p>
-
-              <Link
-                href="/buddy/bookings"
-                className="mt-2 inline-block text-sm font-semibold text-green-800 underline"
-              >
-                View My Bookings
-              </Link>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setBookingSuccess("")}
-              className="text-green-700"
-            >
-              <X size={20} />
-            </button>
-          </div>
-        )}
-
-        {/* Main Profile */}
         <div className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
+
           <div className="grid grid-cols-1 lg:grid-cols-2">
 
+            {/* ============================= */}
             {/* PROFILE IMAGES */}
+            {/* ============================= */}
+
             <div className="bg-slate-100 p-3 sm:p-5">
+
               <div className="relative h-87.5 overflow-hidden rounded-2xl bg-slate-200 sm:h-120">
+
                 {profilePhoto ? (
+
                   <img
                     src={profilePhoto}
                     alt={displayName}
                     className="h-full w-full object-cover"
                   />
+
                 ) : (
+
                   <div className="flex h-full items-center justify-center">
-                    <Users size={80} className="text-slate-400" />
+
+                    <Users
+                      size={80}
+                      className="text-slate-400"
+                    />
+
                   </div>
+
                 )}
 
                 <div className="absolute left-4 top-4 rounded-full bg-white/95 px-4 py-2 text-xs font-semibold text-green-700 shadow">
+
                   Approved Profile
+
                 </div>
+
               </div>
 
               {/* Gallery */}
+
               {photos.length > 1 && (
+
                 <div className="mt-3 grid grid-cols-4 gap-3">
-                  {photos.slice(1, 5).map((photo, index) => (
-                    <div
-                      key={`${photo}-${index}`}
-                      className="h-20 overflow-hidden rounded-xl bg-white sm:h-24"
-                    >
-                      <img
-                        src={photo}
-                        alt={`${displayName} gallery ${index + 1}`}
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                  ))}
+
+                  {photos
+                    .slice(1, 5)
+                    .map((photo, index) => (
+
+                      <div
+                        key={`${photo}-${index}`}
+                        className="h-20 overflow-hidden rounded-xl bg-white sm:h-24"
+                      >
+
+                        <img
+                          src={photo}
+                          alt={`${displayName} gallery ${index + 1}`}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+
+                      </div>
+
+                    ))}
+
                 </div>
+
               )}
+
             </div>
 
+            {/* ============================= */}
             {/* PROFILE INFORMATION */}
+            {/* ============================= */}
+
             <div className="flex flex-col p-5 sm:p-8 lg:p-10">
+
               <div className="flex items-start justify-between gap-3">
+
                 <div>
+
                   <p className="text-sm font-semibold uppercase tracking-wider text-blue-600">
+
                     Buddy Companion
+
                   </p>
 
                   <h1 className="mt-2 text-3xl font-bold text-slate-900 sm:text-4xl">
+
                     {displayName}
+
                   </h1>
+
                 </div>
 
                 <div className="rounded-xl bg-pink-50 p-3 text-pink-500">
+
                   <Heart size={23} />
+
                 </div>
+
               </div>
 
               {/* Location */}
+
               <div className="mt-4 flex items-center gap-2 text-sm text-slate-500">
-                <MapPin size={18} className="text-blue-600" />
+
+                <MapPin
+                  size={18}
+                  className="text-blue-600"
+                />
 
                 {[city, state]
                   .filter(Boolean)
-                  .join(", ") || "Location not specified"}
+                  .join(", ") ||
+                  "Location not specified"}
+
               </div>
 
               {/* Gender */}
+
               {gender && (
+
                 <div className="mt-2 text-sm capitalize text-slate-500">
-                  Gender: {gender.replaceAll("_", " ").toLowerCase()}
+
+                  Gender:{" "}
+
+                  {gender
+                    .replaceAll("_", " ")
+                    .toLowerCase()}
+
                 </div>
+
               )}
 
               {/* Hourly Rate */}
+
               <div className="mt-7 rounded-2xl bg-blue-50 p-5">
+
                 <p className="text-sm text-slate-500">
+
                   Hourly Rate
+
                 </p>
 
                 <div className="mt-2 flex items-center gap-1 text-3xl font-bold text-blue-700">
+
                   <IndianRupee size={27} />
 
                   {formatPrice(companion.hourlyRate)}
 
                   <span className="ml-1 text-sm font-normal text-slate-500">
+
                     / hour
+
                   </span>
+
                 </div>
+
               </div>
 
               {/* About */}
+
               <div className="mt-7">
+
                 <h2 className="text-lg font-bold text-slate-900">
+
                   About Me
+
                 </h2>
 
                 <p className="mt-3 whitespace-pre-line text-sm leading-7 text-slate-600">
-                  {companion.bio || "No description available."}
+
+                  {companion.bio ||
+                    "No description available."}
+
                 </p>
+
               </div>
 
               {/* Activities */}
+
               <div className="mt-7">
+
                 <h2 className="text-lg font-bold text-slate-900">
+
                   Activities I Enjoy
+
                 </h2>
 
                 <div className="mt-3 flex flex-wrap gap-2">
+
                   {activities.length > 0 ? (
+
                     activities.map((activity) => (
+
                       <span
                         key={activity}
                         className="rounded-full bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700"
                       >
+
                         {activity.replaceAll("_", " ")}
+
                       </span>
+
                     ))
+
                   ) : (
+
                     <p className="text-sm text-slate-500">
+
                       No activities added.
+
                     </p>
+
                   )}
+
                 </div>
+
               </div>
 
+              {/* ============================= */}
               {/* BOOKING SECTION */}
+              {/* ============================= */}
+
               <div className="mt-auto pt-8">
+
                 {!showBookingForm ? (
+
                   <button
                     type="button"
                     onClick={() => {
-                      setBookingSuccess("");
                       setShowBookingForm(true);
                     }}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-4 text-sm font-semibold text-white shadow-lg shadow-blue-100 transition hover:bg-blue-700"
                   >
+
                     <CalendarDays size={19} />
+
                     Book This Companion
+
                   </button>
+
                 ) : (
+
                   <form
                     onSubmit={handleBookingSubmit}
+                    onInvalid={handleInvalid}
                     className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5"
                   >
+
                     {/* Form Heading */}
+
                     <div className="flex items-start justify-between gap-3">
+
                       <div>
+
                         <h2 className="text-xl font-bold text-slate-900">
+
                           Book {displayName}
+
                         </h2>
 
                         <p className="mt-1 text-sm text-slate-500">
-                          Enter your preferred booking details.
+
+                          Enter your preferred booking
+                          details.
+
                         </p>
+
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => setShowBookingForm(false)}
+                        onClick={() =>
+                          setShowBookingForm(false)
+                        }
                         disabled={isBookingPending}
                         className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-slate-700"
                       >
+
                         <X size={20} />
+
                       </button>
+
                     </div>
 
-                    {/* Date */}
+                    {/* ========================= */}
+                    {/* BOOKING DATE */}
+                    {/* ========================= */}
+
                     <div>
+
                       <label className="mb-2 block text-sm font-medium text-slate-700">
+
                         Booking Date *
+
                       </label>
 
                       <input
@@ -500,51 +849,295 @@ export default function CompanionDetailPage() {
                         required
                         min={getLocalDate()}
                         value={bookingDate}
-                        onChange={(e) => setBookingDate(e.target.value)}
+                        onChange={(e) =>
+                          setBookingDate(e.target.value)
+                        }
                         className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
+
                     </div>
 
-                    {/* Time */}
+                    {/* ========================= */}
+                    {/* BOOKING TIME */}
+                    {/* ========================= */}
+
                     <div>
+
                       <label className="mb-2 block text-sm font-medium text-slate-700">
+
                         Booking Time *
+
                       </label>
 
                       <input
                         type="time"
                         required
                         value={bookingTime}
-                        onChange={(e) => setBookingTime(e.target.value)}
+                        onChange={(e) =>
+                          setBookingTime(e.target.value)
+                        }
                         className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
+
                     </div>
 
-                    {/* Duration */}
+                    {/* ========================= */}
+                    {/* GEO LOCATION */}
+                    {/* ========================= */}
+
                     <div>
                       <label className="mb-2 block text-sm font-medium text-slate-700">
+                        Meeting Geo Location (Optional)
+                      </label>
+
+                      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+
+                        <div className="flex items-start gap-3">
+
+                          <div className="shrink-0 rounded-xl bg-blue-50 p-3 text-blue-600">
+                            <MapPin size={22} />
+                          </div>
+
+                          <div>
+                            <h3 className="text-sm font-semibold text-slate-900">
+                              Select meeting location
+                            </h3>
+
+                            <p className="mt-1 text-xs leading-5 text-slate-500">
+                              Select your exact meeting point on the map.
+                              This location will be shared with your companion.
+                            </p>
+                          </div>
+
+                        </div>
+
+                        {/* OPEN MAP BUTTON */}
+
+                        {!showMap && (
+                          <button
+                            type="button"
+                            onClick={handleOpenMap}
+                            disabled={isBookingPending}
+                            className="flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-600 transition hover:bg-blue-100 disabled:opacity-50"
+                          >
+                            <MapPin size={18} />
+
+                            {latitude !== null && longitude !== null
+                              ? "Change Location"
+                              : "Select Location on Map"}
+                          </button>
+                        )}
+
+                        {/* MAP PICKER */}
+
+                        {showMap && (
+                          <div className="space-y-3">
+
+                            <div className="flex items-center justify-between">
+
+                              <h3 className="text-sm font-semibold text-slate-900">
+                                Choose Meeting Point
+                              </h3>
+
+                              <button
+                                type="button"
+                                onClick={handleCloseMap}
+                                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                              >
+                                <X size={18} />
+                              </button>
+
+                            </div>
+
+                            <LocationPicker
+                              latitude={draftLocation?.latitude ?? null}
+                              longitude={draftLocation?.longitude ?? null}
+                              onSelect={handleLocationSelect}
+                              disabled={isBookingPending}
+                            />
+
+                            <p className="text-center text-xs text-slate-500">
+                              Click on the map or drag the marker to select
+                              your meeting location.
+                            </p>
+
+                            {draftLocation && (
+                              <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3">
+
+                                <div>
+                                  <p className="text-xs text-slate-500">
+                                    Latitude
+                                  </p>
+
+                                  <p className="break-all text-sm font-semibold">
+                                    {draftLocation.latitude.toFixed(7)}
+                                  </p>
+                                </div>
+
+                                <div>
+                                  <p className="text-xs text-slate-500">
+                                    Longitude
+                                  </p>
+
+                                  <p className="break-all text-sm font-semibold">
+                                    {draftLocation.longitude.toFixed(7)}
+                                  </p>
+                                </div>
+
+                              </div>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={handleConfirmLocation}
+                              disabled={!draftLocation || isBookingPending}
+                              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <CheckCircle2 size={18} />
+
+                              Confirm Location
+                            </button>
+
+                          </div>
+                        )}
+
+                        {/* CONFIRMED LOCATION */}
+
+                        {!showMap &&
+                          latitude !== null &&
+                          longitude !== null && (
+
+                            <div className="space-y-3 rounded-xl border border-green-200 bg-green-50 p-3">
+
+                              <div className="flex items-center gap-2 text-sm font-semibold text-green-700">
+
+                                <CheckCircle2 size={18} />
+
+                                Location selected successfully
+
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+
+                                <div className="min-w-0 rounded-lg bg-white p-3">
+
+                                  <p className="text-xs text-slate-500">
+                                    Latitude
+                                  </p>
+
+                                  <p className="break-all text-sm font-semibold text-slate-800">
+                                    {latitude.toFixed(7)}
+                                  </p>
+
+                                </div>
+
+                                <div className="min-w-0 rounded-lg bg-white p-3">
+
+                                  <p className="text-xs text-slate-500">
+                                    Longitude
+                                  </p>
+
+                                  <p className="break-all text-sm font-semibold text-slate-800">
+                                    {longitude.toFixed(7)}
+                                  </p>
+
+                                </div>
+
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+
+                                <a
+                                  href={`https://www.google.com/maps?q=${latitude},${longitude}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                                >
+                                  <MapPin size={15} />
+
+                                  View on Google Maps
+                                </a>
+
+                                <button
+                                  type="button"
+                                  onClick={handleRemoveLocation}
+                                  disabled={isBookingPending}
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-red-600"
+                                >
+                                  <X size={15} />
+
+                                  Remove
+                                </button>
+
+                              </div>
+
+                            </div>
+                          )}
+
+                      </div>
+                    </div>
+
+                    {/* ========================= */}
+                    {/* DURATION */}
+                    {/* ========================= */}
+
+                    <div>
+
+                      <label className="mb-2 block text-sm font-medium text-slate-700">
+
                         Duration *
+
                       </label>
 
                       <select
                         required
                         value={durationMinutes}
-                        onChange={(e) => setDurationMinutes(e.target.value)}
+                        onChange={(e) =>
+                          setDurationMinutes(
+                            e.target.value
+                          )
+                        }
                         className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       >
-                        <option value="60">1 Hour</option>
-                        <option value="120">2 Hours</option>
-                        <option value="180">3 Hours</option>
-                        <option value="240">4 Hours</option>
-                        <option value="300">5 Hours</option>
-                        <option value="360">6 Hours</option>
+
+                        <option value="60">
+                          1 Hour
+                        </option>
+
+                        <option value="120">
+                          2 Hours
+                        </option>
+
+                        <option value="180">
+                          3 Hours
+                        </option>
+
+                        <option value="240">
+                          4 Hours
+                        </option>
+
+                        <option value="300">
+                          5 Hours
+                        </option>
+
+                        <option value="360">
+                          6 Hours
+                        </option>
+
                       </select>
+
                     </div>
 
-                    {/* Meeting Location */}
+                    {/* ========================= */}
+                    {/* MEETING LOCATION */}
+                    {/* ========================= */}
+
                     <div>
+
                       <label className="mb-2 block text-sm font-medium text-slate-700">
+
                         Meeting Location *
+
                       </label>
 
                       <input
@@ -552,167 +1145,264 @@ export default function CompanionDetailPage() {
                         required
                         maxLength={255}
                         value={meetingLocation}
-                        onChange={(e) => setMeetingLocation(e.target.value)}
+                        onChange={(e) =>
+                          setMeetingLocation(
+                            e.target.value
+                          )
+                        }
                         placeholder="Enter meeting location"
                         className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
+
                     </div>
 
-                    {/* Customer Note */}
+                    {/* ========================= */}
+                    {/* CUSTOMER NOTE */}
+                    {/* ========================= */}
+
                     <div>
+
                       <label className="mb-2 block text-sm font-medium text-slate-700">
+
                         Additional Note
+
                       </label>
 
                       <textarea
                         rows={3}
                         maxLength={1000}
                         value={customerNote}
-                        onChange={(e) => setCustomerNote(e.target.value)}
+                        onChange={(e) =>
+                          setCustomerNote(e.target.value)
+                        }
                         placeholder="Write something about your booking..."
                         className="w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
+
                     </div>
 
-                    {/* Estimated Amount */}
+                    {/* ========================= */}
+                    {/* ESTIMATED AMOUNT */}
+                    {/* ========================= */}
+
                     <div className="rounded-xl bg-blue-50 p-4">
+
                       <div className="flex items-center gap-2 text-sm text-slate-500">
+
                         <IndianRupee size={16} />
+
                         Estimated Booking Amount
+
                       </div>
 
                       <p className="mt-1 text-2xl font-bold text-blue-700">
+
                         ₹{formatPrice(estimatedAmount)}
+
                       </p>
 
                       <p className="mt-1 text-xs text-slate-500">
-                        {Number(durationMinutes) / 60} hour(s) × ₹
-                        {formatPrice(companion.hourlyRate)}/hour
+
+                        {Number(durationMinutes) / 60}{" "}
+                        hour(s) × ₹
+                        {formatPrice(companion.hourlyRate)}
+                        /hour
+
                       </p>
+
                     </div>
 
-                    {/* Validation Error */}
-                    {bookingValidationError && (
-                      <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-600">
-                        {bookingValidationError}
-                      </div>
-                    )}
+                    {/* ========================= */}
+                    {/* SUBMIT BUTTONS */}
+                    {/* ========================= */}
 
-                    {/* API Error */}
-                    {bookingError && (
-                      <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-600">
-                        {bookingError?.response?.data?.message ||
-                          bookingError?.message ||
-                          "Unable to create booking. Please try again."}
-                      </div>
-                    )}
-
-                    {/* Submit Buttons */}
                     <div className="flex gap-3">
+
                       <button
                         type="button"
                         disabled={isBookingPending}
                         onClick={() => {
                           setShowBookingForm(false);
-                          setBookingValidationError("");
                         }}
                         className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
                       >
+
                         Cancel
+
                       </button>
 
                       <button
                         type="submit"
-                        disabled={isBookingPending}
+                        disabled={isBookingPending || showMap}
                         className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                       >
+
                         {isBookingPending ? (
+
                           <>
-                            <Loader2 size={17} className="animate-spin" />
+
+                            <Loader2
+                              size={17}
+                              className="animate-spin"
+                            />
+
                             Booking...
+
                           </>
+
                         ) : (
+
                           <>
+
                             <CalendarDays size={17} />
+
                             Confirm Booking
+
                           </>
+
                         )}
+
                       </button>
+
                     </div>
+
                   </form>
+
                 )}
 
                 <p className="mt-3 text-center text-xs text-slate-400">
-                  For friendly, consensual, non-sexual companionship.
+
+                  For friendly, consensual, non-sexual
+                  companionship.
+
                 </p>
+
               </div>
+
             </div>
+
           </div>
 
+          {/* ================================= */}
           {/* ADDITIONAL DETAILS */}
+          {/* ================================= */}
+
           <div className="border-t border-slate-100 p-5 sm:p-8">
+
             <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
 
-              {/* Languages */}
+              {/* ============================= */}
+              {/* LANGUAGES */}
+              {/* ============================= */}
+
               <div>
+
                 <div className="flex items-center gap-2">
-                  <Languages className="text-blue-600" size={20} />
+
+                  <Languages
+                    className="text-blue-600"
+                    size={20}
+                  />
 
                   <h2 className="text-lg font-bold text-slate-900">
+
                     Languages
+
                   </h2>
+
                 </div>
 
                 <div className="mt-4 flex flex-wrap gap-2">
+
                   {languages.length > 0 ? (
+
                     languages.map((language) => (
+
                       <span
                         key={language}
                         className="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-700"
                       >
+
                         {language}
+
                       </span>
+
                     ))
+
                   ) : (
+
                     <p className="text-sm text-slate-500">
+
                       No languages added.
+
                     </p>
+
                   )}
+
                 </div>
+
               </div>
 
-              {/* Interests */}
+              {/* ============================= */}
+              {/* INTERESTS */}
+              {/* ============================= */}
+
               <div>
+
                 <div className="flex items-center gap-2">
-                  <Star className="text-blue-600" size={20} />
+
+                  <Star
+                    className="text-blue-600"
+                    size={20}
+                  />
 
                   <h2 className="text-lg font-bold text-slate-900">
+
                     Interests
+
                   </h2>
+
                 </div>
 
                 <div className="mt-4 flex flex-wrap gap-2">
+
                   {interests.length > 0 ? (
+
                     interests.map((interest) => (
+
                       <span
                         key={interest}
                         className="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-700"
                       >
+
                         {interest}
+
                       </span>
+
                     ))
+
                   ) : (
+
                     <p className="text-sm text-slate-500">
+
                       No interests added.
+
                     </p>
+
                   )}
+
                 </div>
+
               </div>
 
             </div>
+
           </div>
+
         </div>
+
       </div>
+
     </div>
   );
 }

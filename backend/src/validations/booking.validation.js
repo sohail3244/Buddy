@@ -25,6 +25,9 @@ export const createBookingSchema = z.object({
     .max(500),
 
   customerNote: z.string().trim().max(2000).optional().nullable(),
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+
+longitude: z.number().min(-180).max(180).nullable().optional(),
 });
 
 export const cancelBookingSchema = z.object({

@@ -6,6 +6,8 @@ import bookingRoutes from "./booking.routes.js";
 import availabilityRoutes from "./availability.routes.js";
 import registrationPaymentRoutes from "./registration-payment.routes.js";
 import locationRoutes from "./location.routes.js";
+import callRoutes from "./call.routes.js";
+import notificationRoutes from "./notification.routes.js";
 
 
 
@@ -19,6 +21,8 @@ router.use("/bookings", bookingRoutes);
 router.use("/availability", availabilityRoutes);
 router.use("/registration-payments", registrationPaymentRoutes);
 router.use("/locations", locationRoutes);
+router.use("/calls", callRoutes);
+router.use("/notifications", notificationRoutes);
 
 
 export default router;

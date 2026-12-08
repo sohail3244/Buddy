@@ -2,7 +2,7 @@
 import jwt from "jsonwebtoken";
 import { prisma } from "../config/db.js";
 
-const getAuthenticatedUser = async (token) => {
+export const getAuthenticatedUser = async (token) => {
   if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is missing");
   }

@@ -74,6 +74,23 @@ enum WeekDay {
   SUNDAY
 }
 
+enum CallType {
+  AUDIO
+  VIDEO
+}
+
+enum CallStatus {
+  RINGING
+  ACCEPTED
+  ONGOING
+  REJECTED
+  MISSED
+  CANCELLED
+  COMPLETED
+  FAILED
+  BUSY
+}
+
 model User {
   id            String     @id @default(uuid())
   name          String
@@ -108,6 +125,10 @@ model User {
 
   customerBookings     Booking[]             @relation("CustomerBookings")
   registrationPayments RegistrationPayment[]
+
+  outgoingCalls Call[] @relation("OutgoingCalls")
+  incomingCalls Call[] @relation("IncomingCalls")
+  pushSubscriptions PushSubscription[]
 
   lastLoginAt DateTime?
   createdAt   DateTime  @default(now())
@@ -232,6 +253,8 @@ model Booking {
   rejectionReason    String?       @db.Text
   cancellationReason String?       @db.Text
 
+  calls Call[]
+
   respondedAt DateTime?
   cancelledAt DateTime?
   completedAt DateTime?
@@ -309,6 +332,73 @@ model RegistrationPayment {
 
   @@index([pendingRegistrationId, status])
   @@index([userId])
+}
+
+model Call {
+  id String @id @default(uuid())
+
+  // Call Participants
+  callerId   String
+  receiverId String
+
+  // Booking Reference
+  bookingId String
+
+  // Call Information
+  type   CallType   @default(AUDIO)
+  status CallStatus @default(RINGING)
+
+  // Call Timing
+  ringingAt   DateTime  @default(now())
+  acceptedAt  DateTime?
+  connectedAt DateTime?
+  endedAt     DateTime?
+
+  // Call Duration in Seconds
+  durationSeconds Int @default(0)
+
+  // Call End Information
+  endedById     String?
+  failureReason String? @db.VarChar(500)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  caller User @relation("OutgoingCalls",fields: [callerId],references: [id],onDelete: Restrict)
+
+  receiver User @relation("IncomingCalls",fields: [receiverId],references: [id],onDelete: Restrict)
+
+  booking Booking @relation(fields: [bookingId],references: [id],onDelete: Restrict)
+
+  // Database Indexes
+  @@index([callerId, createdAt])
+  @@index([receiverId, createdAt])
+  @@index([callerId, status])
+  @@index([receiverId, status])
+  @@index([bookingId])
+  @@index([status, createdAt])
+}
+
+model PushSubscription {
+  id       String @id @default(uuid())
+  userId   String
+
+  endpoint String @unique @db.VarChar(768)
+  p256dh   String @db.Text
+  auth     String @db.Text
+
+  userAgent String? @db.Text
+  isActive  Boolean @default(true)
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  lastUsedAt DateTime?
+
+  user User @relation(fields: [userId],references: [id],onDelete: Cascade)
+
+  @@index([userId, isActive])
 }
 
 model RefreshToken {

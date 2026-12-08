@@ -1,15 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import toast from "react-hot-toast";
 import dynamic from "next/dynamic";
+import toast from "react-hot-toast";
 
 import {
   ArrowLeft,
+  ArrowRight,
   MapPin,
-  IndianRupee,
   Heart,
   Languages,
   Star,
@@ -17,15 +17,25 @@ import {
   Loader2,
   Users,
   X,
-  LocateFixed,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Camera,
+  Clock,
+  ShieldCheck,
+  Sparkles,
+  Expand,
+  ExternalLink,
+  UserRound,
+  Info,
+  Image as ImageIcon,
 } from "lucide-react";
 
 import { usePublicCompanionById } from "@/hooks/useCompanion";
 import { useCreateBooking } from "@/hooks/useBooking";
 
 // ============================================
-// HELPERS
+// DYNAMIC MAP COMPONENT
 // ============================================
 
 const LocationPicker = dynamic(
@@ -33,7 +43,7 @@ const LocationPicker = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-75 items-center justify-center rounded-xl bg-slate-100">
+      <div className="flex h-75 items-center justify-center rounded-2xl bg-slate-100">
         <Loader2
           size={28}
           className="animate-spin text-blue-600"
@@ -43,10 +53,13 @@ const LocationPicker = dynamic(
   }
 );
 
+// ============================================
+// HELPERS
+// ============================================
+
 const getProfile = (response) => {
   const data = response?.data;
 
-  // Axios response containing API response
   if (data?.data?.profile) return data.data.profile;
 
   if (data?.data?.companionProfile) {
@@ -57,17 +70,15 @@ const getProfile = (response) => {
     return data.data;
   }
 
-  // API response body directly
   if (data?.profile) return data.profile;
 
   if (data?.companionProfile) {
     return data.companionProfile;
   }
 
-  // Direct companion profile object
-  if (data?.id && data?.user) {
-    return data;
-  }
+  if (data?.id && data?.user) return data;
+
+  if (response?.id && response?.user) return response;
 
   return null;
 };
@@ -89,12 +100,28 @@ const getLocalDate = () => {
 };
 
 const formatPrice = (price) => {
-  return Number(price || 0).toLocaleString("en-IN");
+  return Number(price || 0).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  });
 };
 
-// ============================================
-// ERROR MESSAGE HELPER
-// ============================================
+const formatLabel = (value) => {
+  return String(value || "")
+    .replaceAll("_", " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const getImageUrl = (image) => {
+  if (typeof image === "string") return image.trim();
+
+  return (
+    image?.url ||
+    image?.secure_url ||
+    image?.imageUrl ||
+    null
+  );
+};
 
 const getErrorMessage = (error) => {
   const message = error?.response?.data?.message;
@@ -122,33 +149,45 @@ const getErrorMessage = (error) => {
     return message;
   }
 
-  return (
-    error?.message ||
-    "Unable to create booking. Please try again."
-  );
+  return error?.message || "Unable to create booking.";
 };
 
 // ============================================
-// MAIN COMPONENT
+// REUSABLE STYLES
+// ============================================
+
+const inputClass =
+  "min-h-12 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-base text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 sm:text-sm";
+
+const durationOptions = [
+  { label: "1 Hour", value: "60" },
+  { label: "2 Hours", value: "120" },
+  { label: "3 Hours", value: "180" },
+  { label: "4 Hours", value: "240" },
+  { label: "5 Hours", value: "300" },
+  { label: "6 Hours", value: "360" },
+];
+
+// ============================================
+// MAIN PAGE
 // ============================================
 
 export default function CompanionDetailPage() {
   const params = useParams();
-
   const id = params.id;
 
-  // ==========================================
-  // BOOKING FORM STATE
-  // ==========================================
+  // GALLERY STATES
+
+  const [activePhoto, setActivePhoto] = useState(0);
+  const [showGallery, setShowGallery] = useState(false);
+
+  // BOOKING STATES
 
   const [showBookingForm, setShowBookingForm] =
     useState(false);
 
-  const [bookingDate, setBookingDate] =
-    useState("");
-
-  const [bookingTime, setBookingTime] =
-    useState("");
+  const [bookingDate, setBookingDate] = useState("");
+  const [bookingTime, setBookingTime] = useState("");
 
   const [durationMinutes, setDurationMinutes] =
     useState("120");
@@ -156,19 +195,18 @@ export default function CompanionDetailPage() {
   const [meetingLocation, setMeetingLocation] =
     useState("");
 
-  const [customerNote, setCustomerNote] =
-    useState("");
+  const [customerNote, setCustomerNote] = useState("");
+
+  // MAP STATES
 
   const [latitude, setLatitude] = useState(null);
-
   const [longitude, setLongitude] = useState(null);
-
   const [showMap, setShowMap] = useState(false);
 
-  const [draftLocation, setDraftLocation] = useState(null);
-  // ==========================================
-  // COMPANION API
-  // ==========================================
+  const [draftLocation, setDraftLocation] =
+    useState(null);
+
+  // API HOOKS
 
   const {
     data,
@@ -176,10 +214,6 @@ export default function CompanionDetailPage() {
     isError,
     refetch,
   } = usePublicCompanionById(id);
-
-  // ==========================================
-  // BOOKING API
-  // ==========================================
 
   const {
     mutate: createBooking,
@@ -189,40 +223,193 @@ export default function CompanionDetailPage() {
   const companion = getProfile(data);
 
   // ==========================================
-  // NATIVE FORM VALIDATION
+  // PROFILE DATA
   // ==========================================
 
-  const handleInvalid = (event) => {
-    event.preventDefault();
+  const companionUser = companion?.user || {};
 
-    const field = event.target;
+  const displayName =
+    companionUser.name ||
+    companion?.displayName ||
+    "Companion";
 
-    const firstInvalid =
-      field.form?.querySelector(":invalid");
+  const profilePhoto = getImageUrl(
+    companionUser.profilePhoto ||
+      companion?.profilePhoto
+  );
 
-    if (
-      firstInvalid &&
-      firstInvalid !== field
-    ) {
-      return;
-    }
+  const gender =
+    companionUser.gender ||
+    companion?.gender ||
+    null;
 
-    toast.error(field.validationMessage, {
-      id: "booking-validation",
-    });
+  const city =
+    companionUser.city ||
+    companion?.city ||
+    null;
 
-    field.focus();
+  const state =
+    companionUser.state ||
+    companion?.state ||
+    null;
+
+  const location =
+    [city, state].filter(Boolean).join(", ") ||
+    "Location not specified";
+
+  const galleryPhotos = Array.isArray(
+    companionUser.galleryPhotos
+  )
+    ? companionUser.galleryPhotos
+    : [];
+
+  const gallery = Array.isArray(companion?.gallery)
+    ? companion.gallery
+    : [];
+
+  const activities = Array.isArray(companion?.activities)
+    ? companion.activities
+    : [];
+
+  const languages = Array.isArray(companion?.languages)
+    ? companion.languages
+    : [];
+
+  const interests = Array.isArray(companion?.interests)
+    ? companion.interests
+    : [];
+
+  const photos = [
+    ...new Set(
+      [profilePhoto, ...galleryPhotos, ...gallery]
+        .map(getImageUrl)
+        .filter(Boolean)
+    ),
+  ];
+
+  const currentPhotoIndex = Math.min(
+    activePhoto,
+    Math.max(0, photos.length - 1)
+  );
+
+  const hourlyRate = Number(companion?.hourlyRate || 0);
+
+  const estimatedAmount =
+    hourlyRate * (Number(durationMinutes) / 60);
+
+  const hasLocation =
+    latitude !== null && longitude !== null;
+
+  // ==========================================
+  // GALLERY CONTROLS
+  // ==========================================
+
+  const nextPhoto = () => {
+    if (photos.length < 2) return;
+
+    setActivePhoto(
+      (previous) => (previous + 1) % photos.length
+    );
+  };
+
+  const previousPhoto = () => {
+    if (photos.length < 2) return;
+
+    setActivePhoto(
+      (previous) =>
+        (previous - 1 + photos.length) % photos.length
+    );
   };
 
   // ==========================================
-  // BOOKING SUBMIT
+  // BOOKING FORM CONTROLS
+  // ==========================================
+
+  const handleOpenBooking = () => {
+    setShowBookingForm(true);
+  };
+
+  const handleCloseBooking = () => {
+    if (isBookingPending) return;
+
+    setShowBookingForm(false);
+    setShowMap(false);
+    setDraftLocation(null);
+  };
+
+  // ==========================================
+  // MODAL SCROLL LOCK
+  // ==========================================
+
+  useEffect(() => {
+    if (!showBookingForm && !showGallery) return;
+
+    const previousOverflow =
+      document.body.style.overflow;
+
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        if (showGallery) {
+          setShowGallery(false);
+        } else if (!isBookingPending) {
+          setShowBookingForm(false);
+          setShowMap(false);
+          setDraftLocation(null);
+        }
+      }
+
+      if (showGallery && photos.length > 1) {
+        if (event.key === "ArrowRight") {
+          setActivePhoto(
+            (previous) =>
+              (previous + 1) % photos.length
+          );
+        }
+
+        if (event.key === "ArrowLeft") {
+          setActivePhoto(
+            (previous) =>
+              (previous - 1 + photos.length) %
+              photos.length
+          );
+        }
+      }
+    };
+
+    window.addEventListener(
+      "keydown",
+      handleKeyDown
+    );
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+
+      window.removeEventListener(
+        "keydown",
+        handleKeyDown
+      );
+    };
+  }, [
+    showBookingForm,
+    showGallery,
+    isBookingPending,
+    photos.length,
+  ]);
+
+  useEffect(() => {
+    setActivePhoto(0);
+    setShowGallery(false);
+  }, [id]);
+
+  // ==========================================
+  // MAP HANDLERS
   // ==========================================
 
   const handleOpenMap = () => {
     setDraftLocation(
-      latitude !== null && longitude !== null
-        ? { latitude, longitude }
-        : null
+      hasLocation ? { latitude, longitude } : null
     );
 
     setShowMap(true);
@@ -233,18 +420,37 @@ export default function CompanionDetailPage() {
   };
 
   const handleConfirmLocation = () => {
-    if (!draftLocation) {
+    if (
+      !draftLocation ||
+      draftLocation.latitude == null ||
+      draftLocation.longitude == null
+    ) {
       toast.error("Please select a location on the map.");
       return;
     }
 
-    setLatitude(draftLocation.latitude);
-    setLongitude(draftLocation.longitude);
+    const lat = Number(draftLocation.latitude);
+    const lng = Number(draftLocation.longitude);
+
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      toast.error("Invalid location. Please select again.");
+      return;
+    }
+
+    setLatitude(lat);
+    setLongitude(lng);
 
     setShowMap(false);
     setDraftLocation(null);
 
-    toast.success("Meeting location selected successfully.");
+    toast.success("Meeting location selected.");
   };
 
   const handleCloseMap = () => {
@@ -258,11 +464,40 @@ export default function CompanionDetailPage() {
     setDraftLocation(null);
     setShowMap(false);
 
-    toast.success("Location removed successfully.");
+    toast.success("Location removed.");
   };
 
-  const handleBookingSubmit = (e) => {
-    e.preventDefault();
+  // ==========================================
+  // FORM VALIDATION
+  // ==========================================
+
+  const handleInvalid = (event) => {
+    event.preventDefault();
+
+    const field = event.target;
+
+    const firstInvalid =
+      field.form?.querySelector(":invalid");
+
+    if (firstInvalid && firstInvalid !== field) {
+      return;
+    }
+
+    toast.error(field.validationMessage, {
+      id: "booking-validation",
+    });
+
+    field.focus();
+  };
+
+  // ==========================================
+  // CREATE BOOKING
+  // ==========================================
+
+  const handleBookingSubmit = (event) => {
+    event.preventDefault();
+
+    if (isBookingPending) return;
 
     if (showMap) {
       toast.error("Please confirm or close the map.");
@@ -274,18 +509,12 @@ export default function CompanionDetailPage() {
       !bookingTime ||
       !meetingLocation.trim()
     ) {
-      toast.error(
-        "Please fill in all required fields."
-      );
-
+      toast.error("Please fill in all required fields.");
       return;
     }
 
     if (!companion?.id) {
-      toast.error(
-        "Companion profile is unavailable."
-      );
-
+      toast.error("Companion profile is unavailable.");
       return;
     }
 
@@ -294,18 +523,12 @@ export default function CompanionDetailPage() {
     );
 
     if (Number.isNaN(startsAt.getTime())) {
-      toast.error(
-        "Please select a valid booking date and time."
-      );
-
+      toast.error("Please select a valid date and time.");
       return;
     }
 
     if (startsAt <= new Date()) {
-      toast.error(
-        "Please select a future date and time."
-      );
-
+      toast.error("Please select a future date and time.");
       return;
     }
 
@@ -315,12 +538,10 @@ export default function CompanionDetailPage() {
       durationMinutes: Number(durationMinutes),
       meetingLocation: meetingLocation.trim(),
       customerNote: customerNote.trim(),
-
       latitude,
       longitude,
     };
 
-    // Loading toast
     const toastId = toast.loading(
       "Creating your booking..."
     );
@@ -330,9 +551,8 @@ export default function CompanionDetailPage() {
         toast.success(
           (t) => (
             <div>
-              <p>
-                Your booking request has been submitted
-                successfully.
+              <p className="font-semibold">
+                Booking request submitted successfully.
               </p>
 
               <Link
@@ -344,21 +564,14 @@ export default function CompanionDetailPage() {
               </Link>
             </div>
           ),
-          {
-            id: toastId,
-          }
+          { id: toastId }
         );
 
         setShowBookingForm(false);
-
         setBookingDate("");
-
         setBookingTime("");
-
         setDurationMinutes("120");
-
         setMeetingLocation("");
-
         setCustomerNote("");
         setLatitude(null);
         setLongitude(null);
@@ -367,12 +580,9 @@ export default function CompanionDetailPage() {
       },
 
       onError: (error) => {
-        toast.error(
-          getErrorMessage(error),
-          {
-            id: toastId,
-          }
-        );
+        toast.error(getErrorMessage(error), {
+          id: toastId,
+        });
       },
     });
   };
@@ -382,20 +592,7 @@ export default function CompanionDetailPage() {
   // ==========================================
 
   if (isLoading) {
-    return (
-      <div className="flex min-h-[70vh] items-center justify-center bg-slate-50">
-        <div className="text-center">
-          <Loader2
-            size={40}
-            className="mx-auto animate-spin text-blue-600"
-          />
-
-          <p className="mt-3 text-sm text-slate-500">
-            Loading companion profile...
-          </p>
-        </div>
-      </div>
-    );
+    return <ProfileSkeleton />;
   }
 
   // ==========================================
@@ -404,998 +601,1754 @@ export default function CompanionDetailPage() {
 
   if (isError || !companion) {
     return (
-      <div className="flex min-h-[70vh] flex-col items-center justify-center bg-slate-50 px-4 text-center">
+      <main className="bg-[#F6F8FC] px-4 py-16">
+        <div className="mx-auto max-w-md rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
 
-        <Users
-          size={55}
-          className="text-slate-300"
-        />
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-blue-50 text-blue-300">
+            <Users size={36} />
+          </div>
 
-        <h2 className="mt-4 text-xl font-bold text-slate-900">
-          Companion Not Found
-        </h2>
+          <h2 className="mt-5 text-xl font-bold text-slate-900">
+            Companion not found
+          </h2>
 
-        <p className="mt-2 text-sm text-slate-500">
-          This companion profile is unavailable or
-          could not be loaded.
-        </p>
-
-        <div className="mt-6 flex gap-3">
+          <p className="mt-2 text-sm leading-6 text-slate-500">
+            This profile is unavailable or could not be
+            loaded. Please try again.
+          </p>
 
           <button
             type="button"
             onClick={() => refetch()}
-            className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700"
+            className="mt-6 w-full rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-semibold text-white hover:bg-blue-700"
           >
             Try Again
           </button>
 
           <Link
-            href="/buddy"
-            className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+            href="/buddy/companions"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 px-5 py-3.5 text-sm font-semibold text-slate-600"
           >
-            Back to Home
+            <ArrowLeft size={17} />
+            Explore Companions
           </Link>
 
         </div>
+      </main>
+    );
+  }
+
+  // ==========================================
+  // MAIN UI
+  // ==========================================
+
+  return (
+    <main className="overflow-x-clip bg-[#F6F8FC] pb-0">
+
+      <div className="mx-auto max-w-7xl px-3 pt-4 pb-2 sm:px-6 sm:pt-7 sm:pb-2 lg:px-8">
+
+        {/* TOP NAVIGATION */}
+
+        <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6">
+
+          <Link
+            href="/buddy/companions"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 transition hover:text-blue-600 sm:text-sm"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-sm">
+              <ArrowLeft size={17} />
+            </span>
+
+            Back to Companions
+          </Link>
+
+          <span className="hidden text-xs text-slate-400 sm:block">
+            Companion Profile
+          </span>
+
+        </div>
+
+        {/* MAIN GRID */}
+
+        <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+
+          {/* LEFT CONTENT */}
+
+          <div className="min-w-0 space-y-4 sm:space-y-5">
+
+            {/* PROFILE GALLERY */}
+
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:rounded-3xl">
+
+              <div className="p-2 sm:p-3">
+
+                <div className="relative aspect-[4/4.3] overflow-hidden rounded-xl bg-slate-100 min-[480px]:aspect-4/3 sm:aspect-16/10 sm:rounded-2xl">
+
+                  {photos.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowGallery(true)}
+                      aria-label="Open full-screen gallery"
+                      className="absolute inset-0 h-full w-full"
+                    >
+                      <ProfileImage
+                        key={photos[currentPhotoIndex]}
+                        src={photos[currentPhotoIndex]}
+                        alt={displayName}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  ) : (
+                    <div className="flex h-full items-center justify-center bg-linear-to-br from-blue-100 to-indigo-100">
+                      <UserRound
+                        size={100}
+                        strokeWidth={1}
+                        className="text-blue-300"
+                      />
+                    </div>
+                  )}
+
+                  <div className="pointer-events-none absolute inset-0 bg-linear-to-t from-black/75 via-transparent to-black/10" />
+
+                  {/* APPROVED PROFILE */}
+
+                  {companion.status === "APPROVED" && (
+                    <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-[10px] font-bold text-emerald-700 shadow-sm sm:left-5 sm:top-5 sm:text-xs">
+
+                      <ShieldCheck size={15} />
+
+                      Approved Profile
+
+                    </div>
+                  )}
+
+                  {/* EXPAND IMAGE */}
+
+                  {photos.length > 0 && (
+                    <button
+                      type="button"
+                      aria-label="Expand photo"
+                      onClick={() => setShowGallery(true)}
+                      className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-xl border border-white/30 bg-black/25 text-white backdrop-blur-md sm:right-5 sm:top-5"
+                    >
+                      <Expand size={19} />
+                    </button>
+                  )}
+
+                  {/* GALLERY NAVIGATION */}
+
+                  {photos.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Previous photo"
+                        onClick={previousPhoto}
+                        className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-md transition hover:bg-black/50"
+                      >
+                        <ChevronLeft size={23} />
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-label="Next photo"
+                        onClick={nextPhoto}
+                        className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-md transition hover:bg-black/50"
+                      >
+                        <ChevronRight size={23} />
+                      </button>
+                    </>
+                  )}
+
+                  {/* IMAGE BOTTOM INFORMATION */}
+
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4 sm:p-6">
+
+                    <div className="min-w-0">
+
+                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-widest text-blue-200 sm:text-xs">
+                        Buddy Companion
+                      </p>
+
+                      <h1 className="wrap-break-word text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
+                        {displayName}
+                      </h1>
+
+                      <div className="mt-2 flex items-center gap-1.5 text-xs text-white/85 sm:text-sm">
+
+                        <MapPin
+                          size={15}
+                          className="shrink-0"
+                        />
+
+                        <span>{location}</span>
+
+                      </div>
+
+                    </div>
+
+                    {photos.length > 0 && (
+                      <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-black/30 px-3 py-2 text-[11px] font-medium text-white backdrop-blur-md">
+
+                        <Camera size={14} />
+
+                        {currentPhotoIndex + 1}/
+                        {photos.length}
+
+                      </div>
+                    )}
+
+                  </div>
+
+                </div>
+
+                {/* GALLERY THUMBNAILS */}
+
+                {photos.length > 1 && (
+                  <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1 scrollbar-none [&::-webkit-scrollbar]:hidden sm:gap-3">
+
+                    {photos.map((photo, index) => (
+                      <button
+                        key={`${photo}-${index}`}
+                        type="button"
+                        aria-label={`View photo ${index + 1}`}
+                        aria-pressed={
+                          currentPhotoIndex === index
+                        }
+                        onClick={() =>
+                          setActivePhoto(index)
+                        }
+                        className={`relative h-19 w-19 shrink-0 overflow-hidden rounded-xl border-2 transition sm:h-24 sm:w-24 ${
+                          currentPhotoIndex === index
+                            ? "border-blue-600 ring-2 ring-blue-100"
+                            : "border-transparent opacity-75 hover:opacity-100"
+                        }`}
+                      >
+
+                        <ProfileImage
+                          src={photo}
+                          alt={`Gallery photo ${index + 1}`}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                        />
+
+                        {currentPhotoIndex === index && (
+                          <div className="absolute bottom-1 right-1 rounded-full bg-blue-600 p-1 text-white">
+                            <CheckCircle2 size={12} />
+                          </div>
+                        )}
+
+                      </button>
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowGallery(true)}
+                      className="flex h-19 w-19 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 sm:h-24 sm:w-24"
+                    >
+
+                      <ImageIcon size={20} />
+
+                      <span className="text-[10px] font-semibold">
+                        View All
+                      </span>
+
+                    </button>
+
+                  </div>
+                )}
+
+              </div>
+
+              {/* PROFILE QUICK INFORMATION */}
+
+              <div className="border-t border-slate-100 px-4 py-4 sm:px-6 sm:py-5">
+
+                <div className="flex flex-wrap items-center gap-2">
+
+                  {gender && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600">
+
+                      <UserRound size={14} />
+
+                      {formatLabel(gender)}
+
+                    </span>
+                  )}
+
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">
+
+                    <Heart size={14} />
+
+                    Companion
+
+                  </span>
+
+                  {languages.length > 0 && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700">
+
+                      <Languages size={14} />
+
+                      {languages.length} Languages
+
+                    </span>
+                  )}
+
+                  {activities.length > 0 && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
+
+                      <Sparkles size={14} />
+
+                      {activities.length} Activities
+
+                    </span>
+                  )}
+
+                </div>
+
+              </div>
+
+            </section>
+
+            {/* ================================= */}
+            {/* NEW BOOK THIS COMPANION CARD */}
+            {/* ================================= */}
+
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-5">
+
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+
+                {/* HOURLY PRICE */}
+
+                <div>
+                  <p className="text-xs font-medium text-slate-500">
+                    Hourly Rate
+                  </p>
+
+                  <div className="mt-1 flex items-baseline gap-1">
+
+                    <span className="text-3xl font-extrabold text-slate-900">
+                      ₹{formatPrice(hourlyRate)}
+                    </span>
+
+                    <span className="text-sm text-slate-500">
+                      / hour
+                    </span>
+
+                  </div>
+                </div>
+
+                {/* BOOK THIS COMPANION BUTTON */}
+
+                <button
+                  type="button"
+                  onClick={handleOpenBooking}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-100 transition hover:bg-blue-700 active:scale-[0.98] sm:w-auto"
+                >
+
+                  <CalendarDays
+                    size={19}
+                    className="shrink-0"
+                  />
+
+                  Book This Companion
+
+                  <ArrowRight
+                    size={17}
+                    className="shrink-0"
+                  />
+
+                </button>
+
+              </div>
+
+              <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3">
+
+                <ShieldCheck
+                  size={16}
+                  className="shrink-0 text-emerald-600"
+                />
+
+                <p className="text-xs leading-5 text-slate-500">
+                  Your booking is subject to companion approval.
+                </p>
+
+              </div>
+
+            </section>
+
+            {/* ================================= */}
+            {/* ABOUT SECTION */}
+            {/* ================================= */}
+
+            <SectionCard
+              icon={UserRound}
+              title="About Me"
+              subtitle={`Get to know ${displayName}`}
+            >
+
+              <p className="whitespace-pre-line wrap-break-word text-sm leading-7 text-slate-600 sm:text-[15px]">
+
+                {companion.bio ||
+                  "No description available."}
+
+              </p>
+
+            </SectionCard>
+
+            {/* ACTIVITIES */}
+
+            <SectionCard
+              icon={Sparkles}
+              title="Activities I Enjoy"
+              subtitle="Things we can do together"
+            >
+
+              {activities.length > 0 ? (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+
+                  {activities.map((activity, index) => (
+                    <div
+                      key={`${activity}-${index}`}
+                      className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50 p-3"
+                    >
+
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
+
+                        <Sparkles size={17} />
+
+                      </div>
+
+                      <span className="min-w-0 wrap-break-word text-xs font-semibold text-slate-700 sm:text-sm">
+
+                        {formatLabel(activity)}
+
+                      </span>
+
+                    </div>
+                  ))}
+
+                </div>
+              ) : (
+                <EmptyDetails text="No activities added." />
+              )}
+
+            </SectionCard>
+
+            {/* LANGUAGES AND INTERESTS */}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
+
+              <SectionCard
+                icon={Languages}
+                title="Languages"
+                subtitle="Communication preferences"
+              >
+
+                {languages.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+
+                    {languages.map((language, index) => (
+                      <span
+                        key={`${language}-${index}`}
+                        className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 sm:text-sm"
+                      >
+                        {formatLabel(language)}
+                      </span>
+                    ))}
+
+                  </div>
+                ) : (
+                  <EmptyDetails text="No languages added." />
+                )}
+
+              </SectionCard>
+
+              <SectionCard
+                icon={Star}
+                title="Interests"
+                subtitle="Things I am passionate about"
+              >
+
+                {interests.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+
+                    {interests.map((interest, index) => (
+                      <span
+                        key={`${interest}-${index}`}
+                        className="rounded-xl border border-violet-100 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700 sm:text-sm"
+                      >
+                        {formatLabel(interest)}
+                      </span>
+                    ))}
+
+                  </div>
+                ) : (
+                  <EmptyDetails text="No interests added." />
+                )}
+
+              </SectionCard>
+
+            </div>
+
+            {/* SAFETY INFORMATION */}
+
+            <div className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-4 sm:p-5">
+
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-blue-600">
+
+                <ShieldCheck size={22} />
+
+              </div>
+
+              <div>
+
+                <h3 className="text-sm font-bold text-slate-800">
+                  Safe & Respectful Experiences
+                </h3>
+
+                <p className="mt-1 text-xs leading-6 text-slate-500 sm:text-sm">
+                  Buddy is for friendly, consensual,
+                  non-sexual companionship. Respect personal
+                  boundaries and choose a safe public
+                  meeting location.
+                </p>
+
+              </div>
+
+            </div>
+
+          </div>
+
+          {/* ================================== */}
+          {/* DESKTOP BOOKING SIDEBAR */}
+          {/* ================================== */}
+
+          <aside className="sticky top-6 hidden min-w-0 space-y-4 lg:block">
+
+            <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+
+              <div className="bg-linear-to-br from-blue-600 to-indigo-700 p-6 text-white">
+
+                <div className="flex items-center gap-3">
+
+                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border-2 border-white/40 bg-white/10">
+
+                    <ProfileImage
+                      src={profilePhoto}
+                      alt={displayName}
+                      className="h-full w-full object-cover"
+                    />
+
+                  </div>
+
+                  <div className="min-w-0">
+
+                    <p className="text-xs text-blue-100">
+                      Book your experience with
+                    </p>
+
+                    <h2 className="mt-1 truncate text-lg font-bold">
+                      {displayName}
+                    </h2>
+
+                  </div>
+
+                </div>
+
+                <div className="mt-6">
+
+                  <p className="text-xs font-medium text-blue-100">
+                    Hourly Rate
+                  </p>
+
+                  <div className="mt-1 flex items-baseline gap-1">
+
+                    <span className="text-4xl font-extrabold tracking-tight">
+                      ₹{formatPrice(hourlyRate)}
+                    </span>
+
+                    <span className="text-sm text-blue-100">
+                      / hour
+                    </span>
+
+                  </div>
+
+                </div>
+
+              </div>
+
+              <div className="space-y-5 p-5">
+
+                <div className="space-y-4">
+
+                  <BookingFeature
+                    icon={CalendarDays}
+                    title="Choose your date"
+                    description="Select your preferred meeting date."
+                  />
+
+                  <BookingFeature
+                    icon={Clock}
+                    title="Flexible duration"
+                    description="Choose between 1 and 6 hours."
+                  />
+
+                  <BookingFeature
+                    icon={MapPin}
+                    title="Your meeting location"
+                    description="Choose a mutually suitable meeting point."
+                  />
+
+                </div>
+
+                <div className="border-t border-slate-100" />
+
+                <button
+                  type="button"
+                  onClick={handleOpenBooking}
+                  className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-4 text-sm font-bold text-white shadow-lg shadow-blue-600/15 transition hover:bg-blue-700 active:scale-[0.98]"
+                >
+
+                  <CalendarDays size={19} />
+
+                  Book This Companion
+
+                  <ArrowRight size={17} />
+
+                </button>
+
+                <p className="text-center text-[11px] leading-5 text-slate-400">
+                  Your booking is subject to companion
+                  approval.
+                </p>
+
+              </div>
+
+            </div>
+
+            {/* BOOKING PROCESS */}
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+
+              <h3 className="text-sm font-bold text-slate-900">
+                How booking works
+              </h3>
+
+              <div className="mt-4 space-y-4">
+
+                {[
+                  "Choose your date and meeting point",
+                  "Send a booking request",
+                  "Wait for companion confirmation",
+                ].map((step, index) => (
+                  <div
+                    key={step}
+                    className="flex items-center gap-3"
+                  >
+
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-600">
+                      {index + 1}
+                    </span>
+
+                    <p className="text-xs leading-5 text-slate-600">
+                      {step}
+                    </p>
+
+                  </div>
+                ))}
+
+              </div>
+
+            </div>
+
+          </aside>
+
+        </div>
+
+      </div>
+
+      
+
+      {/* ====================================== */}
+      {/* FULL SCREEN GALLERY */}
+      {/* ====================================== */}
+
+      {showGallery && photos.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Profile photo gallery"
+          className="fixed inset-0 z-9998 flex flex-col bg-slate-950"
+        >
+
+          {/* GALLERY HEADER */}
+
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-4 text-white sm:px-6">
+
+            <div className="min-w-0">
+
+              <h2 className="truncate text-sm font-bold sm:text-lg">
+                {displayName}
+              </h2>
+
+              <p className="mt-1 text-xs text-slate-400">
+                Photo {currentPhotoIndex + 1} of{" "}
+                {photos.length}
+              </p>
+
+            </div>
+
+            <button
+              type="button"
+              autoFocus
+              aria-label="Close gallery"
+              onClick={() => setShowGallery(false)}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+            >
+              <X size={23} />
+            </button>
+
+          </div>
+
+          {/* FULL IMAGE */}
+
+          <div className="relative flex min-h-0 flex-1 items-center justify-center p-3 sm:p-8">
+
+            <ProfileImage
+              key={photos[currentPhotoIndex]}
+              src={photos[currentPhotoIndex]}
+              alt={`${displayName} photo`}
+              className="max-h-full max-w-full rounded-lg object-contain"
+            />
+
+            {photos.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Previous photo"
+                  onClick={previousPhoto}
+                  className="absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md hover:bg-black/60 sm:left-8"
+                >
+                  <ChevronLeft size={25} />
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="Next photo"
+                  onClick={nextPhoto}
+                  className="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md hover:bg-black/60 sm:right-8"
+                >
+                  <ChevronRight size={25} />
+                </button>
+              </>
+            )}
+
+          </div>
+
+          {/* FULL GALLERY THUMBNAILS */}
+
+          <div className="shrink-0 border-t border-white/10 px-3 pt-3 pb-[max(16px,env(safe-area-inset-bottom))]">
+
+            <div className="mx-auto flex max-w-3xl gap-2 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden">
+
+              {photos.map((photo, index) => (
+                <button
+                  key={`${photo}-${index}`}
+                  type="button"
+                  aria-label={`View photo ${index + 1}`}
+                  aria-pressed={
+                    currentPhotoIndex === index
+                  }
+                  onClick={() => setActivePhoto(index)}
+                  className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 sm:h-20 sm:w-20 ${
+                    currentPhotoIndex === index
+                      ? "border-blue-500 opacity-100"
+                      : "border-transparent opacity-50 hover:opacity-100"
+                  }`}
+                >
+
+                  <ProfileImage
+                    src={photo}
+                    alt={`Photo ${index + 1}`}
+                    className="h-full w-full object-cover"
+                  />
+
+                </button>
+              ))}
+
+            </div>
+
+          </div>
+
+        </div>
+      )}
+
+      {/* ====================================== */}
+      {/* BOOKING MODAL / MOBILE BOTTOM SHEET */}
+      {/* ====================================== */}
+
+      {showBookingForm && (
+        <div className="fixed inset-0 z-9999 flex items-end justify-center sm:items-center sm:p-5">
+
+          {/* MODAL BACKDROP */}
+
+          <button
+            type="button"
+            aria-label="Close booking form"
+            disabled={isBookingPending}
+            onClick={handleCloseBooking}
+            className="absolute inset-0 bg-slate-950/55 backdrop-blur-sm"
+          />
+
+          {/* BOOKING MODAL */}
+
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="booking-title"
+            className="relative flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl sm:max-h-[90dvh] sm:rounded-3xl"
+          >
+
+            {/* MOBILE HANDLE */}
+
+            <div className="flex shrink-0 justify-center pt-3 sm:hidden">
+              <div className="h-1.5 w-10 rounded-full bg-slate-200" />
+            </div>
+
+            {/* BOOKING HEADER */}
+
+            <div className="shrink-0 border-b border-slate-100 px-4 py-4 sm:px-6">
+
+              <div className="flex items-center justify-between gap-3">
+
+                <div className="flex min-w-0 items-center gap-3">
+
+                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-blue-50 sm:h-14 sm:w-14">
+
+                    <ProfileImage
+                      src={profilePhoto}
+                      alt={displayName}
+                      className="h-full w-full object-cover"
+                    />
+
+                  </div>
+
+                  <div className="min-w-0">
+
+                    <h2
+                      id="booking-title"
+                      className="truncate text-lg font-extrabold text-slate-900 sm:text-xl"
+                    >
+                      Book {displayName}
+                    </h2>
+
+                    <p className="mt-1 text-xs text-slate-500">
+                      ₹{formatPrice(hourlyRate)} / hour
+                    </p>
+
+                  </div>
+
+                </div>
+
+                <button
+                  type="button"
+                  autoFocus
+                  aria-label="Close booking"
+                  disabled={isBookingPending}
+                  onClick={handleCloseBooking}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 disabled:opacity-50"
+                >
+
+                  <X size={20} />
+
+                </button>
+
+              </div>
+
+            </div>
+
+            {/* ================================= */}
+            {/* BOOKING FORM */}
+            {/* ================================= */}
+
+            <form
+              onSubmit={handleBookingSubmit}
+              onInvalid={handleInvalid}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+
+              {/* SCROLLABLE FORM CONTENT */}
+
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+
+                <fieldset
+                  disabled={isBookingPending}
+                  className="min-w-0 space-y-6 disabled:opacity-70"
+                >
+
+                  {/* STEP 1 - DATE AND TIME */}
+
+                  <div>
+
+                    <FormSectionHeading
+                      number="01"
+                      title="Choose Date & Time"
+                      description="When would you like to meet?"
+                    />
+
+                    <div className="mt-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+
+                      <div className="min-w-0">
+
+                        <label
+                          htmlFor="booking-date"
+                          className="mb-2 block text-xs font-semibold text-slate-700"
+                        >
+                          Booking Date *
+                        </label>
+
+                        <input
+                          id="booking-date"
+                          type="date"
+                          required
+                          min={getLocalDate()}
+                          value={bookingDate}
+                          onChange={(event) =>
+                            setBookingDate(event.target.value)
+                          }
+                          className={inputClass}
+                        />
+
+                      </div>
+
+                      <div className="min-w-0">
+
+                        <label
+                          htmlFor="booking-time"
+                          className="mb-2 block text-xs font-semibold text-slate-700"
+                        >
+                          Booking Time *
+                        </label>
+
+                        <input
+                          id="booking-time"
+                          type="time"
+                          required
+                          value={bookingTime}
+                          onChange={(event) =>
+                            setBookingTime(event.target.value)
+                          }
+                          className={inputClass}
+                        />
+
+                      </div>
+
+                    </div>
+
+                  </div>
+
+                  <div className="border-t border-slate-100" />
+
+                  {/* STEP 2 - DURATION */}
+
+                  <div>
+
+                    <FormSectionHeading
+                      number="02"
+                      title="Select Duration"
+                      description="How much time would you like to spend?"
+                    />
+
+                    <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+
+                      {durationOptions.map((option) => {
+                        const selected =
+                          durationMinutes === option.value;
+
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() =>
+                              setDurationMinutes(option.value)
+                            }
+                            className={`relative flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-3.5 transition sm:rounded-2xl sm:py-4 ${
+                              selected
+                                ? "border-blue-500 bg-blue-50 ring-1 ring-blue-500"
+                                : "border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50"
+                            }`}
+                          >
+
+                            {selected && (
+                              <CheckCircle2
+                                size={13}
+                                className="absolute right-1.5 top-1.5 text-blue-600"
+                              />
+                            )}
+
+                            <Clock
+                              size={19}
+                              className={
+                                selected
+                                  ? "text-blue-600"
+                                  : "text-slate-400"
+                              }
+                            />
+
+                            <span
+                              className={`text-xs font-bold sm:text-sm ${
+                                selected
+                                  ? "text-blue-700"
+                                  : "text-slate-700"
+                              }`}
+                            >
+                              {option.label}
+                            </span>
+
+                            <span className="text-[10px] font-medium text-slate-500 sm:text-xs">
+
+                              ₹
+                              {formatPrice(
+                                hourlyRate *
+                                  (Number(option.value) / 60)
+                              )}
+
+                            </span>
+
+                          </button>
+                        );
+                      })}
+
+                    </div>
+
+                  </div>
+
+                  <div className="border-t border-slate-100" />
+
+                  {/* STEP 3 - MEETING LOCATION */}
+
+                  <div>
+
+                    <FormSectionHeading
+                      number="03"
+                      title="Meeting Location"
+                      description="Choose a suitable public meeting point."
+                    />
+
+                    <div className="mt-4">
+
+                      <label
+                        htmlFor="meeting-location"
+                        className="mb-2 block text-xs font-semibold text-slate-700"
+                      >
+                        Meeting Address *
+                      </label>
+
+                      <div className="relative">
+
+                        <MapPin
+                          size={18}
+                          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                        />
+
+                        <input
+                          id="meeting-location"
+                          type="text"
+                          required
+                          maxLength={255}
+                          value={meetingLocation}
+                          onChange={(event) =>
+                            setMeetingLocation(
+                              event.target.value
+                            )
+                          }
+                          placeholder="Cafe, mall or meeting address"
+                          className={`${inputClass} pl-10`}
+                        />
+
+                      </div>
+
+                    </div>
+
+                    {/* MAP LOCATION PICKER */}
+
+                    <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+
+                      <div className="flex items-start gap-3">
+
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-600">
+
+                          <MapPin size={21} />
+
+                        </div>
+
+                        <div className="min-w-0">
+
+                          <h3 className="text-sm font-bold text-slate-800">
+                            Pin your meeting location
+                          </h3>
+
+                          <p className="mt-1 text-xs leading-5 text-slate-500">
+                            Select the exact location on the
+                            map to make meeting easier.
+                            Optional.
+                          </p>
+
+                        </div>
+
+                      </div>
+
+                      {!showMap && (
+                        <button
+                          type="button"
+                          onClick={handleOpenMap}
+                          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-3 text-xs font-bold text-blue-600 transition hover:bg-blue-50 sm:text-sm"
+                        >
+
+                          <MapPin size={17} />
+
+                          {hasLocation
+                            ? "Change Location"
+                            : "Select Location on Map"}
+
+                        </button>
+                      )}
+
+                      {/* MAP */}
+
+                      {showMap && (
+                        <div className="mt-4 space-y-3">
+
+                          <div className="flex items-center justify-between gap-2">
+
+                            <h3 className="text-xs font-bold text-slate-800 sm:text-sm">
+                              Choose Meeting Point
+                            </h3>
+
+                            <button
+                              type="button"
+                              aria-label="Close map"
+                              onClick={handleCloseMap}
+                              className="rounded-lg bg-white p-2 text-slate-500"
+                            >
+
+                              <X size={17} />
+
+                            </button>
+
+                          </div>
+
+                          <div className="relative isolate z-0 overflow-hidden rounded-xl">
+
+                            <LocationPicker
+                              latitude={
+                                draftLocation?.latitude ??
+                                null
+                              }
+                              longitude={
+                                draftLocation?.longitude ??
+                                null
+                              }
+                              onSelect={handleLocationSelect}
+                              disabled={isBookingPending}
+                            />
+
+                          </div>
+
+                          <p className="text-center text-[11px] leading-5 text-slate-500">
+                            Tap on the map or drag the marker
+                            to choose your meeting point.
+                          </p>
+
+                          {draftLocation && (
+                            <div className="grid grid-cols-2 gap-2">
+
+                              <CoordinateBox
+                                label="Latitude"
+                                value={draftLocation.latitude}
+                              />
+
+                              <CoordinateBox
+                                label="Longitude"
+                                value={draftLocation.longitude}
+                              />
+
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={handleConfirmLocation}
+                            disabled={!draftLocation}
+                            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+
+                            <CheckCircle2 size={18} />
+
+                            Confirm Location
+
+                          </button>
+
+                        </div>
+                      )}
+
+                      {/* CONFIRMED LOCATION */}
+
+                      {!showMap && hasLocation && (
+                        <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+
+                          <div className="flex items-center gap-2 text-xs font-bold text-emerald-700">
+
+                            <CheckCircle2 size={17} />
+
+                            Meeting point selected
+
+                          </div>
+
+                          <div className="mt-3 grid grid-cols-2 gap-2">
+
+                            <CoordinateBox
+                              label="Latitude"
+                              value={latitude}
+                            />
+
+                            <CoordinateBox
+                              label="Longitude"
+                              value={longitude}
+                            />
+
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:underline"
+                            >
+
+                              <ExternalLink size={14} />
+
+                              View on Google Maps
+
+                            </a>
+
+                            <button
+                              type="button"
+                              onClick={handleRemoveLocation}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-red-500"
+                            >
+
+                              <X size={14} />
+
+                              Remove
+
+                            </button>
+
+                          </div>
+
+                        </div>
+                      )}
+
+                    </div>
+
+                  </div>
+
+                  <div className="border-t border-slate-100" />
+
+                  {/* STEP 4 - ADDITIONAL NOTE */}
+
+                  <div>
+
+                    <FormSectionHeading
+                      number="04"
+                      title="Additional Note"
+                      description="Share any helpful details with your companion."
+                    />
+
+                    <div className="mt-4">
+
+                      <textarea
+                        aria-label="Additional booking note"
+                        rows={3}
+                        maxLength={1000}
+                        value={customerNote}
+                        onChange={(event) =>
+                          setCustomerNote(event.target.value)
+                        }
+                        placeholder="Tell your companion about your plans..."
+                        className={`${inputClass} resize-none`}
+                      />
+
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+
+                        <span>Optional</span>
+
+                        <span>
+                          {customerNote.length}/1000
+                        </span>
+
+                      </div>
+
+                    </div>
+
+                  </div>
+
+                  {/* PRICE SUMMARY */}
+
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Booking Summary
+                    </h3>
+
+                    <div className="mt-4 space-y-3 text-sm">
+
+                      <div className="flex items-center justify-between gap-2">
+
+                        <span className="text-slate-500">
+                          Hourly rate
+                        </span>
+
+                        <span className="font-semibold text-slate-800">
+                          ₹{formatPrice(hourlyRate)}
+                        </span>
+
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+
+                        <span className="text-slate-500">
+                          Duration
+                        </span>
+
+                        <span className="font-semibold text-slate-800">
+                          {Number(durationMinutes) / 60}{" "}
+                          hour(s)
+                        </span>
+
+                      </div>
+
+                      <div className="border-t border-dashed border-slate-300" />
+
+                      <div className="flex items-center justify-between gap-3">
+
+                        <div>
+
+                          <p className="text-sm font-bold text-slate-900">
+                            Estimated Total
+                          </p>
+
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            Booking amount
+                          </p>
+
+                        </div>
+
+                        <span className="text-2xl font-extrabold text-blue-600">
+
+                          ₹{formatPrice(estimatedAmount)}
+
+                        </span>
+
+                      </div>
+
+                    </div>
+
+                  </div>
+
+                  <div className="flex items-start gap-2 rounded-xl bg-blue-50 p-3">
+
+                    <Info
+                      size={17}
+                      className="mt-0.5 shrink-0 text-blue-600"
+                    />
+
+                    <p className="text-[11px] leading-5 text-blue-800">
+                      Your request will be sent to the
+                      companion for approval. Submitting
+                      this form does not confirm the booking.
+                    </p>
+
+                  </div>
+
+                </fieldset>
+
+              </div>
+
+              {/* ================================= */}
+              {/* STICKY FORM FOOTER */}
+              {/* ================================= */}
+
+              <div className="shrink-0 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-5px_20px_rgba(15,23,42,0.04)] sm:px-6 sm:py-4">
+
+                <div className="mb-3 flex items-center justify-between gap-3">
+
+                  <div>
+
+                    <p className="text-[11px] text-slate-500">
+                      Estimated Total
+                    </p>
+
+                    <p className="text-xl font-extrabold text-slate-900">
+                      ₹{formatPrice(estimatedAmount)}
+                    </p>
+
+                  </div>
+
+                  <div className="flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
+
+                    <Clock size={14} />
+
+                    {Number(durationMinutes) / 60} Hours
+
+                  </div>
+
+                </div>
+
+                <div className="grid grid-cols-[1fr_2fr] gap-2.5">
+
+                  <button
+                    type="button"
+                    disabled={isBookingPending}
+                    onClick={handleCloseBooking}
+                    className="min-h-12 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                  >
+
+                    Cancel
+
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={isBookingPending || showMap}
+                    className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-3 text-xs font-bold text-white shadow-lg shadow-blue-100 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+                  >
+
+                    {isBookingPending ? (
+                      <>
+                        <Loader2
+                          size={18}
+                          className="animate-spin"
+                        />
+
+                        Sending Request...
+                      </>
+                    ) : (
+                      <>
+                        <CalendarDays size={18} />
+
+                        Send Booking Request
+                      </>
+                    )}
+
+                  </button>
+
+                </div>
+
+              </div>
+
+            </form>
+
+          </div>
+
+        </div>
+      )}
+
+    </main>
+  );
+}
+
+// ============================================
+// PROFILE IMAGE WITH FALLBACK
+// ============================================
+
+function ProfileImage({
+  src,
+  alt,
+  className = "",
+  loading = "eager",
+}) {
+  const [failedSrc, setFailedSrc] = useState(null);
+
+  if (!src || failedSrc === src) {
+    return (
+      <div
+        className={`flex items-center justify-center bg-linear-to-br from-blue-100 to-indigo-100 ${className}`}
+      >
+
+        <UserRound
+          size={32}
+          strokeWidth={1.3}
+          className="text-blue-400"
+        />
 
       </div>
     );
   }
 
-  // ==========================================
-  // PROFILE DATA
-  // ==========================================
-
-  const companionUser = companion.user || {};
-
-  const displayName =
-    companionUser.name ||
-    companion.displayName ||
-    "Companion";
-
-  const profilePhoto =
-    companionUser.profilePhoto ||
-    companion.profilePhoto ||
-    null;
-
-  const gender =
-    companionUser.gender ||
-    companion.gender ||
-    null;
-
-  const city =
-    companionUser.city ||
-    companion.city ||
-    null;
-
-  const state =
-    companionUser.state ||
-    companion.state ||
-    null;
-
-  const galleryPhotos = Array.isArray(
-    companionUser.galleryPhotos
-  )
-    ? companionUser.galleryPhotos
-    : [];
-
-  const activities = Array.isArray(
-    companion.activities
-  )
-    ? companion.activities
-    : [];
-
-  const languages = Array.isArray(
-    companion.languages
-  )
-    ? companion.languages
-    : [];
-
-  const interests = Array.isArray(
-    companion.interests
-  )
-    ? companion.interests
-    : [];
-
-  const gallery = Array.isArray(
-    companion.gallery
-  )
-    ? companion.gallery
-    : [];
-
-  const photos = [
-    profilePhoto,
-    ...galleryPhotos,
-    ...gallery,
-  ].filter(
-    (photo, index, array) =>
-      typeof photo === "string" &&
-      photo.trim() &&
-      array.indexOf(photo) === index
-  );
-
-  const estimatedAmount =
-    Number(companion.hourlyRate || 0) *
-    (Number(durationMinutes) / 60);
-
-  // ==========================================
-  // RENDER
-  // ==========================================
-
   return (
-    <div className="min-h-screen bg-slate-50">
+    <img
+      src={src}
+      alt={alt}
+      loading={loading}
+      onError={() => setFailedSrc(src)}
+      className={className}
+    />
+  );
+}
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:py-10">
+// ============================================
+// REUSABLE SECTION CARD
+// ============================================
 
-        {/* Back Button */}
+function SectionCard({
+  icon: Icon,
+  title,
+  subtitle,
+  children,
+}) {
+  return (
+    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-6">
 
-        <Link
-          href="/buddy"
-          className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition hover:text-blue-600"
-        >
-          <ArrowLeft size={18} />
+      <div className="mb-5 flex items-center gap-3">
 
-          Back to Companions
-        </Link>
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 sm:h-12 sm:w-12">
 
-        {/* ================================= */}
-        {/* MAIN PROFILE */}
-        {/* ================================= */}
+          <Icon size={21} />
 
-        <div className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
+        </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2">
+        <div className="min-w-0">
 
-            {/* ============================= */}
-            {/* PROFILE IMAGES */}
-            {/* ============================= */}
+          <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">
 
-            <div className="bg-slate-100 p-3 sm:p-5">
+            {title}
 
-              <div className="relative h-87.5 overflow-hidden rounded-2xl bg-slate-200 sm:h-120">
+          </h2>
 
-                {profilePhoto ? (
+          {subtitle && (
+            <p className="mt-0.5 text-[11px] leading-5 text-slate-400 sm:text-xs">
 
-                  <img
-                    src={profilePhoto}
-                    alt={displayName}
-                    className="h-full w-full object-cover"
-                  />
+              {subtitle}
 
-                ) : (
+            </p>
+          )}
 
-                  <div className="flex h-full items-center justify-center">
+        </div>
 
-                    <Users
-                      size={80}
-                      className="text-slate-400"
+      </div>
+
+      {children}
+
+    </section>
+  );
+}
+
+// ============================================
+// EMPTY DETAILS
+// ============================================
+
+function EmptyDetails({ text }) {
+  return (
+    <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
+
+      {text}
+
+    </div>
+  );
+}
+
+// ============================================
+// BOOKING FEATURE
+// ============================================
+
+function BookingFeature({
+  icon: Icon,
+  title,
+  description,
+}) {
+  return (
+    <div className="flex items-start gap-3">
+
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+
+        <Icon size={19} />
+
+      </div>
+
+      <div>
+
+        <h3 className="text-xs font-bold text-slate-800">
+
+          {title}
+
+        </h3>
+
+        <p className="mt-1 text-xs leading-5 text-slate-500">
+
+          {description}
+
+        </p>
+
+      </div>
+
+    </div>
+  );
+}
+
+// ============================================
+// FORM SECTION HEADING
+// ============================================
+
+function FormSectionHeading({
+  number,
+  title,
+  description,
+}) {
+  return (
+    <div className="flex items-start gap-3">
+
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-xs font-extrabold text-blue-600">
+
+        {number}
+
+      </div>
+
+      <div>
+
+        <h3 className="text-sm font-extrabold text-slate-900 sm:text-base">
+
+          {title}
+
+        </h3>
+
+        <p className="mt-1 text-xs leading-5 text-slate-500">
+
+          {description}
+
+        </p>
+
+      </div>
+
+    </div>
+  );
+}
+
+// ============================================
+// COORDINATE BOX
+// ============================================
+
+function CoordinateBox({ label, value }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-slate-100 bg-white p-2.5">
+
+      <p className="text-[10px] text-slate-400">
+
+        {label}
+
+      </p>
+
+      <p className="mt-1 break-all text-xs font-bold text-slate-800 sm:text-sm">
+
+        {Number(value).toFixed(7)}
+
+      </p>
+
+    </div>
+  );
+}
+
+// ============================================
+// PROFILE LOADING SKELETON
+// ============================================
+
+function ProfileSkeleton() {
+  return (
+    <main className="bg-[#F6F8FC] px-3 py-5 sm:px-6">
+
+      <div className="mx-auto max-w-7xl animate-pulse">
+
+        <div className="mb-5 h-9 w-40 rounded-xl bg-slate-200" />
+
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_350px]">
+
+          <div className="space-y-4">
+
+            <div className="rounded-3xl border border-slate-200 bg-white p-3">
+
+              <div className="aspect-square rounded-2xl bg-slate-200 sm:aspect-16/10" />
+
+              <div className="mt-3 flex gap-2">
+
+                {Array.from({ length: 4 }).map(
+                  (_, index) => (
+                    <div
+                      key={index}
+                      className="h-16 w-16 rounded-xl bg-slate-200 sm:h-24 sm:w-24"
                     />
-
-                  </div>
-
+                  )
                 )}
-
-                <div className="absolute left-4 top-4 rounded-full bg-white/95 px-4 py-2 text-xs font-semibold text-green-700 shadow">
-
-                  Approved Profile
-
-                </div>
 
               </div>
 
-              {/* Gallery */}
+              <div className="mt-5 h-7 w-1/2 rounded bg-slate-200" />
 
-              {photos.length > 1 && (
-
-                <div className="mt-3 grid grid-cols-4 gap-3">
-
-                  {photos
-                    .slice(1, 5)
-                    .map((photo, index) => (
-
-                      <div
-                        key={`${photo}-${index}`}
-                        className="h-20 overflow-hidden rounded-xl bg-white sm:h-24"
-                      >
-
-                        <img
-                          src={photo}
-                          alt={`${displayName} gallery ${index + 1}`}
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
-
-                      </div>
-
-                    ))}
-
-                </div>
-
-              )}
+              <div className="mt-3 h-4 w-1/3 rounded bg-slate-100" />
 
             </div>
 
-            {/* ============================= */}
-            {/* PROFILE INFORMATION */}
-            {/* ============================= */}
+            {/* BOOKING CARD SKELETON */}
 
-            <div className="flex flex-col p-5 sm:p-8 lg:p-10">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
 
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 
-                <div>
-
-                  <p className="text-sm font-semibold uppercase tracking-wider text-blue-600">
-
-                    Buddy Companion
-
-                  </p>
-
-                  <h1 className="mt-2 text-3xl font-bold text-slate-900 sm:text-4xl">
-
-                    {displayName}
-
-                  </h1>
-
+                <div className="space-y-2">
+                  <div className="h-3 w-20 rounded bg-slate-200" />
+                  <div className="h-8 w-28 rounded bg-slate-200" />
                 </div>
 
-                <div className="rounded-xl bg-pink-50 p-3 text-pink-500">
-
-                  <Heart size={23} />
-
-                </div>
-
-              </div>
-
-              {/* Location */}
-
-              <div className="mt-4 flex items-center gap-2 text-sm text-slate-500">
-
-                <MapPin
-                  size={18}
-                  className="text-blue-600"
-                />
-
-                {[city, state]
-                  .filter(Boolean)
-                  .join(", ") ||
-                  "Location not specified"}
-
-              </div>
-
-              {/* Gender */}
-
-              {gender && (
-
-                <div className="mt-2 text-sm capitalize text-slate-500">
-
-                  Gender:{" "}
-
-                  {gender
-                    .replaceAll("_", " ")
-                    .toLowerCase()}
-
-                </div>
-
-              )}
-
-              {/* Hourly Rate */}
-
-              <div className="mt-7 rounded-2xl bg-blue-50 p-5">
-
-                <p className="text-sm text-slate-500">
-
-                  Hourly Rate
-
-                </p>
-
-                <div className="mt-2 flex items-center gap-1 text-3xl font-bold text-blue-700">
-
-                  <IndianRupee size={27} />
-
-                  {formatPrice(companion.hourlyRate)}
-
-                  <span className="ml-1 text-sm font-normal text-slate-500">
-
-                    / hour
-
-                  </span>
-
-                </div>
-
-              </div>
-
-              {/* About */}
-
-              <div className="mt-7">
-
-                <h2 className="text-lg font-bold text-slate-900">
-
-                  About Me
-
-                </h2>
-
-                <p className="mt-3 whitespace-pre-line text-sm leading-7 text-slate-600">
-
-                  {companion.bio ||
-                    "No description available."}
-
-                </p>
-
-              </div>
-
-              {/* Activities */}
-
-              <div className="mt-7">
-
-                <h2 className="text-lg font-bold text-slate-900">
-
-                  Activities I Enjoy
-
-                </h2>
-
-                <div className="mt-3 flex flex-wrap gap-2">
-
-                  {activities.length > 0 ? (
-
-                    activities.map((activity) => (
-
-                      <span
-                        key={activity}
-                        className="rounded-full bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700"
-                      >
-
-                        {activity.replaceAll("_", " ")}
-
-                      </span>
-
-                    ))
-
-                  ) : (
-
-                    <p className="text-sm text-slate-500">
-
-                      No activities added.
-
-                    </p>
-
-                  )}
-
-                </div>
-
-              </div>
-
-              {/* ============================= */}
-              {/* BOOKING SECTION */}
-              {/* ============================= */}
-
-              <div className="mt-auto pt-8">
-
-                {!showBookingForm ? (
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowBookingForm(true);
-                    }}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-4 text-sm font-semibold text-white shadow-lg shadow-blue-100 transition hover:bg-blue-700"
-                  >
-
-                    <CalendarDays size={19} />
-
-                    Book This Companion
-
-                  </button>
-
-                ) : (
-
-                  <form
-                    onSubmit={handleBookingSubmit}
-                    onInvalid={handleInvalid}
-                    className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5"
-                  >
-
-                    {/* Form Heading */}
-
-                    <div className="flex items-start justify-between gap-3">
-
-                      <div>
-
-                        <h2 className="text-xl font-bold text-slate-900">
-
-                          Book {displayName}
-
-                        </h2>
-
-                        <p className="mt-1 text-sm text-slate-500">
-
-                          Enter your preferred booking
-                          details.
-
-                        </p>
-
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setShowBookingForm(false)
-                        }
-                        disabled={isBookingPending}
-                        className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-slate-700"
-                      >
-
-                        <X size={20} />
-
-                      </button>
-
-                    </div>
-
-                    {/* ========================= */}
-                    {/* BOOKING DATE */}
-                    {/* ========================= */}
-
-                    <div>
-
-                      <label className="mb-2 block text-sm font-medium text-slate-700">
-
-                        Booking Date *
-
-                      </label>
-
-                      <input
-                        type="date"
-                        required
-                        min={getLocalDate()}
-                        value={bookingDate}
-                        onChange={(e) =>
-                          setBookingDate(e.target.value)
-                        }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                      />
-
-                    </div>
-
-                    {/* ========================= */}
-                    {/* BOOKING TIME */}
-                    {/* ========================= */}
-
-                    <div>
-
-                      <label className="mb-2 block text-sm font-medium text-slate-700">
-
-                        Booking Time *
-
-                      </label>
-
-                      <input
-                        type="time"
-                        required
-                        value={bookingTime}
-                        onChange={(e) =>
-                          setBookingTime(e.target.value)
-                        }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                      />
-
-                    </div>
-
-                    {/* ========================= */}
-                    {/* GEO LOCATION */}
-                    {/* ========================= */}
-
-                    <div>
-                      <label className="mb-2 block text-sm font-medium text-slate-700">
-                        Meeting Geo Location (Optional)
-                      </label>
-
-                      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-
-                        <div className="flex items-start gap-3">
-
-                          <div className="shrink-0 rounded-xl bg-blue-50 p-3 text-blue-600">
-                            <MapPin size={22} />
-                          </div>
-
-                          <div>
-                            <h3 className="text-sm font-semibold text-slate-900">
-                              Select meeting location
-                            </h3>
-
-                            <p className="mt-1 text-xs leading-5 text-slate-500">
-                              Select your exact meeting point on the map.
-                              This location will be shared with your companion.
-                            </p>
-                          </div>
-
-                        </div>
-
-                        {/* OPEN MAP BUTTON */}
-
-                        {!showMap && (
-                          <button
-                            type="button"
-                            onClick={handleOpenMap}
-                            disabled={isBookingPending}
-                            className="flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-600 transition hover:bg-blue-100 disabled:opacity-50"
-                          >
-                            <MapPin size={18} />
-
-                            {latitude !== null && longitude !== null
-                              ? "Change Location"
-                              : "Select Location on Map"}
-                          </button>
-                        )}
-
-                        {/* MAP PICKER */}
-
-                        {showMap && (
-                          <div className="space-y-3">
-
-                            <div className="flex items-center justify-between">
-
-                              <h3 className="text-sm font-semibold text-slate-900">
-                                Choose Meeting Point
-                              </h3>
-
-                              <button
-                                type="button"
-                                onClick={handleCloseMap}
-                                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                              >
-                                <X size={18} />
-                              </button>
-
-                            </div>
-
-                            <LocationPicker
-                              latitude={draftLocation?.latitude ?? null}
-                              longitude={draftLocation?.longitude ?? null}
-                              onSelect={handleLocationSelect}
-                              disabled={isBookingPending}
-                            />
-
-                            <p className="text-center text-xs text-slate-500">
-                              Click on the map or drag the marker to select
-                              your meeting location.
-                            </p>
-
-                            {draftLocation && (
-                              <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3">
-
-                                <div>
-                                  <p className="text-xs text-slate-500">
-                                    Latitude
-                                  </p>
-
-                                  <p className="break-all text-sm font-semibold">
-                                    {draftLocation.latitude.toFixed(7)}
-                                  </p>
-                                </div>
-
-                                <div>
-                                  <p className="text-xs text-slate-500">
-                                    Longitude
-                                  </p>
-
-                                  <p className="break-all text-sm font-semibold">
-                                    {draftLocation.longitude.toFixed(7)}
-                                  </p>
-                                </div>
-
-                              </div>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={handleConfirmLocation}
-                              disabled={!draftLocation || isBookingPending}
-                              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              <CheckCircle2 size={18} />
-
-                              Confirm Location
-                            </button>
-
-                          </div>
-                        )}
-
-                        {/* CONFIRMED LOCATION */}
-
-                        {!showMap &&
-                          latitude !== null &&
-                          longitude !== null && (
-
-                            <div className="space-y-3 rounded-xl border border-green-200 bg-green-50 p-3">
-
-                              <div className="flex items-center gap-2 text-sm font-semibold text-green-700">
-
-                                <CheckCircle2 size={18} />
-
-                                Location selected successfully
-
-                              </div>
-
-                              <div className="grid grid-cols-2 gap-2">
-
-                                <div className="min-w-0 rounded-lg bg-white p-3">
-
-                                  <p className="text-xs text-slate-500">
-                                    Latitude
-                                  </p>
-
-                                  <p className="break-all text-sm font-semibold text-slate-800">
-                                    {latitude.toFixed(7)}
-                                  </p>
-
-                                </div>
-
-                                <div className="min-w-0 rounded-lg bg-white p-3">
-
-                                  <p className="text-xs text-slate-500">
-                                    Longitude
-                                  </p>
-
-                                  <p className="break-all text-sm font-semibold text-slate-800">
-                                    {longitude.toFixed(7)}
-                                  </p>
-
-                                </div>
-
-                              </div>
-
-                              <div className="flex flex-wrap items-center justify-between gap-3">
-
-                                <a
-                                  href={`https://www.google.com/maps?q=${latitude},${longitude}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
-                                >
-                                  <MapPin size={15} />
-
-                                  View on Google Maps
-                                </a>
-
-                                <button
-                                  type="button"
-                                  onClick={handleRemoveLocation}
-                                  disabled={isBookingPending}
-                                  className="inline-flex items-center gap-1 text-xs font-semibold text-red-600"
-                                >
-                                  <X size={15} />
-
-                                  Remove
-                                </button>
-
-                              </div>
-
-                            </div>
-                          )}
-
-                      </div>
-                    </div>
-
-                    {/* ========================= */}
-                    {/* DURATION */}
-                    {/* ========================= */}
-
-                    <div>
-
-                      <label className="mb-2 block text-sm font-medium text-slate-700">
-
-                        Duration *
-
-                      </label>
-
-                      <select
-                        required
-                        value={durationMinutes}
-                        onChange={(e) =>
-                          setDurationMinutes(
-                            e.target.value
-                          )
-                        }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                      >
-
-                        <option value="60">
-                          1 Hour
-                        </option>
-
-                        <option value="120">
-                          2 Hours
-                        </option>
-
-                        <option value="180">
-                          3 Hours
-                        </option>
-
-                        <option value="240">
-                          4 Hours
-                        </option>
-
-                        <option value="300">
-                          5 Hours
-                        </option>
-
-                        <option value="360">
-                          6 Hours
-                        </option>
-
-                      </select>
-
-                    </div>
-
-                    {/* ========================= */}
-                    {/* MEETING LOCATION */}
-                    {/* ========================= */}
-
-                    <div>
-
-                      <label className="mb-2 block text-sm font-medium text-slate-700">
-
-                        Meeting Location *
-
-                      </label>
-
-                      <input
-                        type="text"
-                        required
-                        maxLength={255}
-                        value={meetingLocation}
-                        onChange={(e) =>
-                          setMeetingLocation(
-                            e.target.value
-                          )
-                        }
-                        placeholder="Enter meeting location"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                      />
-
-                    </div>
-
-                    {/* ========================= */}
-                    {/* CUSTOMER NOTE */}
-                    {/* ========================= */}
-
-                    <div>
-
-                      <label className="mb-2 block text-sm font-medium text-slate-700">
-
-                        Additional Note
-
-                      </label>
-
-                      <textarea
-                        rows={3}
-                        maxLength={1000}
-                        value={customerNote}
-                        onChange={(e) =>
-                          setCustomerNote(e.target.value)
-                        }
-                        placeholder="Write something about your booking..."
-                        className="w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                      />
-
-                    </div>
-
-                    {/* ========================= */}
-                    {/* ESTIMATED AMOUNT */}
-                    {/* ========================= */}
-
-                    <div className="rounded-xl bg-blue-50 p-4">
-
-                      <div className="flex items-center gap-2 text-sm text-slate-500">
-
-                        <IndianRupee size={16} />
-
-                        Estimated Booking Amount
-
-                      </div>
-
-                      <p className="mt-1 text-2xl font-bold text-blue-700">
-
-                        ₹{formatPrice(estimatedAmount)}
-
-                      </p>
-
-                      <p className="mt-1 text-xs text-slate-500">
-
-                        {Number(durationMinutes) / 60}{" "}
-                        hour(s) × ₹
-                        {formatPrice(companion.hourlyRate)}
-                        /hour
-
-                      </p>
-
-                    </div>
-
-                    {/* ========================= */}
-                    {/* SUBMIT BUTTONS */}
-                    {/* ========================= */}
-
-                    <div className="flex gap-3">
-
-                      <button
-                        type="button"
-                        disabled={isBookingPending}
-                        onClick={() => {
-                          setShowBookingForm(false);
-                        }}
-                        className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
-                      >
-
-                        Cancel
-
-                      </button>
-
-                      <button
-                        type="submit"
-                        disabled={isBookingPending || showMap}
-                        className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-
-                        {isBookingPending ? (
-
-                          <>
-
-                            <Loader2
-                              size={17}
-                              className="animate-spin"
-                            />
-
-                            Booking...
-
-                          </>
-
-                        ) : (
-
-                          <>
-
-                            <CalendarDays size={17} />
-
-                            Confirm Booking
-
-                          </>
-
-                        )}
-
-                      </button>
-
-                    </div>
-
-                  </form>
-
-                )}
-
-                <p className="mt-3 text-center text-xs text-slate-400">
-
-                  For friendly, consensual, non-sexual
-                  companionship.
-
-                </p>
+                <div className="h-12 w-full rounded-xl bg-slate-200 sm:w-52" />
 
               </div>
 
             </div>
+
+            {Array.from({ length: 3 }).map(
+              (_, index) => (
+                <div
+                  key={index}
+                  className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
+                >
+
+                  <div className="h-5 w-1/3 rounded bg-slate-200" />
+
+                  <div className="h-3 w-full rounded bg-slate-100" />
+
+                  <div className="h-3 w-4/5 rounded bg-slate-100" />
+
+                  <div className="h-3 w-3/5 rounded bg-slate-100" />
+
+                </div>
+              )
+            )}
 
           </div>
 
-          {/* ================================= */}
-          {/* ADDITIONAL DETAILS */}
-          {/* ================================= */}
+          <div className="hidden space-y-5 rounded-3xl border border-slate-200 bg-white p-6 lg:block">
 
-          <div className="border-t border-slate-100 p-5 sm:p-8">
+            <div className="h-14 w-14 rounded-2xl bg-slate-200" />
 
-            <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
+            <div className="h-8 w-1/2 rounded bg-slate-200" />
 
-              {/* ============================= */}
-              {/* LANGUAGES */}
-              {/* ============================= */}
+            <div className="h-5 w-full rounded bg-slate-100" />
 
-              <div>
+            <div className="h-5 w-4/5 rounded bg-slate-100" />
 
-                <div className="flex items-center gap-2">
-
-                  <Languages
-                    className="text-blue-600"
-                    size={20}
-                  />
-
-                  <h2 className="text-lg font-bold text-slate-900">
-
-                    Languages
-
-                  </h2>
-
-                </div>
-
-                <div className="mt-4 flex flex-wrap gap-2">
-
-                  {languages.length > 0 ? (
-
-                    languages.map((language) => (
-
-                      <span
-                        key={language}
-                        className="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-700"
-                      >
-
-                        {language}
-
-                      </span>
-
-                    ))
-
-                  ) : (
-
-                    <p className="text-sm text-slate-500">
-
-                      No languages added.
-
-                    </p>
-
-                  )}
-
-                </div>
-
-              </div>
-
-              {/* ============================= */}
-              {/* INTERESTS */}
-              {/* ============================= */}
-
-              <div>
-
-                <div className="flex items-center gap-2">
-
-                  <Star
-                    className="text-blue-600"
-                    size={20}
-                  />
-
-                  <h2 className="text-lg font-bold text-slate-900">
-
-                    Interests
-
-                  </h2>
-
-                </div>
-
-                <div className="mt-4 flex flex-wrap gap-2">
-
-                  {interests.length > 0 ? (
-
-                    interests.map((interest) => (
-
-                      <span
-                        key={interest}
-                        className="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-700"
-                      >
-
-                        {interest}
-
-                      </span>
-
-                    ))
-
-                  ) : (
-
-                    <p className="text-sm text-slate-500">
-
-                      No interests added.
-
-                    </p>
-
-                  )}
-
-                </div>
-
-              </div>
-
-            </div>
+            <div className="h-12 w-full rounded-xl bg-slate-200" />
 
           </div>
 
@@ -1403,6 +2356,6 @@ export default function CompanionDetailPage() {
 
       </div>
 
-    </div>
+    </main>
   );
 }

@@ -2030,7 +2030,7 @@ export default function CallProvider({
       ===================================== */}
 
       {incomingCall && !activeCall && (
-        <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-950/70 p-5 backdrop-blur-sm">
+        <div className="fixed inset-0 z-9998 flex items-center justify-center bg-slate-950/70 p-5 backdrop-blur-sm">
 
           <div className="w-full max-w-sm overflow-hidden rounded-[32px] bg-[#111C32] px-6 py-9 text-center text-white shadow-2xl">
 
@@ -2139,7 +2139,7 @@ export default function CallProvider({
       ===================================== */}
 
       {activeCall && (
-        <div className="fixed inset-0 z-[9999] flex flex-col bg-[#101A2D] text-white">
+        <div className="fixed inset-0 z-9999 flex flex-col bg-[#101A2D] text-white">
 
           {/* ==================================
               CALL HEADER
@@ -2416,7 +2416,7 @@ export default function CallProvider({
       {isPreparing &&
         !activeCall &&
         !incomingCall && (
-          <div className="fixed inset-0 z-[9997] flex items-center justify-center bg-slate-950/50 p-5 backdrop-blur-sm">
+          <div className="fixed inset-0 z-9997 flex items-center justify-center bg-slate-950/50 p-5 backdrop-blur-sm">
 
             <div className="rounded-2xl bg-white px-8 py-6 text-center shadow-xl">
 

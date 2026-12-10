@@ -9,6 +9,7 @@ import {
   CalendarDays,
   UserRound,
   Heart,
+  PhoneCallIcon,
 } from "lucide-react";
 
 const navigation = [
@@ -29,8 +30,8 @@ const navigation = [
   },
   {
     label: "Connect",
-    href: "/buddy/Connect",
-    icon: CalendarDays,
+    href: "/buddy/connect",
+    icon: PhoneCallIcon,
   },
   {
     label: "Profile",

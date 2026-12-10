@@ -16,8 +16,9 @@ import { AuroraText } from "../ui/aurora-text";
 
 const navigation = [
   { label: "Home", href: "/buddy" },
-  { label: "Explore", href: "/companions" },
-  { label: "Bookings", href: "/buddy/bookings" },
+  // { label: "Explore", href: "/companions" },
+  { label: "Bookings", href: "/buddy/booking" },
+  { label: "Connect", href: "/buddy/connect" },
   { label: "Profile", href: "/buddy/profile" },
 ];
 

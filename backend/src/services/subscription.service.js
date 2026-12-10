@@ -1,12 +1,19 @@
+
 import { prisma } from "../config/db.js";
 import Razorpay from "razorpay";
 import crypto from "node:crypto";
+
+import {
+  reserveCouponUsage,
+  redeemCouponUsage,
+} from "./coupon.service.js";
 
 // ============================================
 // CONSTANTS
 // ============================================
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
+const MAX_PAYMENT_AMOUNT = 2147483647;
 
 // ============================================
 // ERROR HELPER
@@ -16,6 +23,28 @@ const createError = (message, statusCode = 400) => {
   const error = new Error(message);
   error.statusCode = statusCode;
   return error;
+};
+
+// ============================================
+// NORMALIZE COUPON CODE
+// ============================================
+
+const normalizeCouponCode = (couponCode) => {
+  if (couponCode === undefined || couponCode === null) {
+    return null;
+  }
+
+  if (typeof couponCode !== "string") {
+    throw createError("Invalid coupon code", 400);
+  }
+
+  const code = couponCode.trim().toUpperCase();
+
+  if (!/^[A-Z0-9_-]{3,50}$/.test(code)) {
+    throw createError("Invalid coupon code", 400);
+  }
+
+  return code;
 };
 
 // ============================================
@@ -69,6 +98,24 @@ const subscriptionInclude = {
       createdAt: "desc",
     },
   },
+
+  couponUsage: {
+    select: {
+      id: true,
+      couponId: true,
+      couponCode: true,
+      discountType: true,
+      discountValue: true,
+      originalAmount: true,
+      discountAmount: true,
+      finalAmount: true,
+      currency: true,
+      status: true,
+      reservedAt: true,
+      redeemedAt: true,
+      releasedAt: true,
+    },
+  },
 };
 
 // ============================================
@@ -109,8 +156,55 @@ const formatSubscription = (subscription) => {
     new Date(subscription.expiresAt).getTime() >
       Date.now();
 
+  // Original plan price
+  const originalAmount = Number(
+    subscription.price
+  );
+
+  // Coupon discount
+  const discountAmount = Number(
+    subscription.discountAmount ?? 0
+  );
+
+  // Support old subscriptions without finalAmount
+  const finalAmount = Number(
+    subscription.finalAmount ??
+      subscription.price
+  );
+
+  const discountPercentage =
+    originalAmount > 0
+      ? Number(
+          (
+            (discountAmount / originalAmount) *
+            100
+          ).toFixed(2)
+        )
+      : 0;
+
+  const hasCoupon = Boolean(
+    subscription.couponCode
+  );
+
   return {
     ...subscription,
+
+    couponCode: subscription.couponCode ?? null,
+
+    originalAmount,
+    discountAmount,
+    finalAmount,
+    discountPercentage,
+
+    hasCoupon,
+
+    pricing: {
+      originalAmount,
+      discountAmount,
+      finalAmount,
+      discountPercentage,
+      currency: subscription.currency,
+    },
 
     isActive,
     isUnlimited,
@@ -131,8 +225,9 @@ const runTransaction = async (callback) => {
   try {
     return await prisma.$transaction(callback, {
       isolationLevel: "Serializable",
+      maxWait: 5000,
+      timeout: 15000,
     });
-
   } catch (error) {
     if (error.code === "P2034") {
       throw createError(
@@ -181,8 +276,11 @@ export const expireSubscriptions = async (
 // CHECK CUSTOMER
 // ============================================
 
-const checkCustomer = async (userId) => {
-  const user = await prisma.user.findFirst({
+const checkCustomer = async (
+  userId,
+  db = prisma
+) => {
+  const user = await db.user.findFirst({
     where: {
       id: userId,
       role: "CUSTOMER",
@@ -194,6 +292,7 @@ const checkCustomer = async (userId) => {
       name: true,
       email: true,
       phone: true,
+      mobileNumber: true,
     },
   });
 
@@ -208,21 +307,79 @@ const checkCustomer = async (userId) => {
 };
 
 // ============================================
-// PURCHASE SUBSCRIPTION
+// CONVERT RUPEES INTO PAISE
+// ============================================
+
+const getPaymentAmount = (price) => {
+  const amount = price
+    .mul(100)
+    .toNumber();
+
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    amount > MAX_PAYMENT_AMOUNT
+  ) {
+    throw createError(
+      "Invalid subscription amount",
+      400
+    );
+  }
+
+  return amount;
+};
+
+// ============================================
+// CHECK PAYMENT SNAPSHOT
+// ============================================
+
+const checkPaymentSnapshot = (
+  subscription,
+  payment
+) => {
+  const expectedAmount = getPaymentAmount(
+    subscription.finalAmount ??
+      subscription.price
+  );
+
+  if (
+    payment.amount !== expectedAmount ||
+    payment.currency !== subscription.currency ||
+    payment.userId !== subscription.userId ||
+    payment.subscriptionId !== subscription.id
+  ) {
+    throw createError(
+      "Subscription payment details do not match",
+      409
+    );
+  }
+};
+
+// ============================================
+// PURCHASE SUBSCRIPTION WITH OPTIONAL COUPON
 // ============================================
 
 export const purchaseSubscription = async (
   userId,
-  planId
+  planId,
+  couponCode = undefined
 ) => {
   const user = await checkCustomer(userId);
 
   const razorpay = getRazorpay();
 
+  const normalizedCouponCode =
+    normalizeCouponCode(couponCode);
+
   await expireSubscriptions(userId);
 
-  // Create subscription and payment records
+  // ==========================================
+  // CREATE SUBSCRIPTION AND RESERVE COUPON
+  // ==========================================
+
   const result = await runTransaction(async (tx) => {
+    await checkCustomer(userId, tx);
+
     const activeSubscription =
       await tx.subscription.findFirst({
         where: {
@@ -242,7 +399,10 @@ export const purchaseSubscription = async (
       );
     }
 
-    // Reuse an existing pending purchase
+    // ========================================
+    // CHECK EXISTING PENDING PURCHASE
+    // ========================================
+
     const pendingSubscription =
       await tx.subscription.findFirst({
         where: {
@@ -258,6 +418,8 @@ export const purchaseSubscription = async (
 
             take: 1,
           },
+
+          couponUsage: true,
         },
       });
 
@@ -265,11 +427,73 @@ export const purchaseSubscription = async (
       const payment =
         pendingSubscription.payments[0];
 
+      const existingCouponCode =
+        pendingSubscription.couponCode ?? null;
+
       if (
-        pendingSubscription.planId === planId &&
+        pendingSubscription.planId !== planId
+      ) {
+        throw createError(
+          "A subscription purchase is already pending. Complete or resolve it before purchasing another plan.",
+          409
+        );
+      }
+
+      // An existing payment order must retain
+      // its original coupon and payable amount.
+
+      if (
+        couponCode !== undefined &&
+        existingCouponCode !== normalizedCouponCode
+      ) {
+        throw createError(
+          "A pending purchase already exists with different coupon details. Complete or resolve the existing purchase first.",
+          409
+        );
+      }
+
+      if (
+        existingCouponCode &&
+        (
+          !pendingSubscription.couponUsage ||
+          pendingSubscription.couponUsage.status !==
+            "RESERVED" ||
+          pendingSubscription.couponUsage.couponCode !==
+            existingCouponCode ||
+          pendingSubscription.couponUsage.userId !==
+            userId
+        )
+      ) {
+        throw createError(
+          "Pending coupon reservation is invalid. Please contact support.",
+          409
+        );
+      }
+
+      if (
+        !existingCouponCode &&
+        (
+          pendingSubscription.couponUsage ||
+          Number(
+            pendingSubscription.discountAmount ?? 0
+          ) > 0
+        )
+      ) {
+        throw createError(
+          "Pending subscription discount details are invalid.",
+          409
+        );
+      }
+
+      if (
         payment?.status === "PENDING" &&
         payment?.razorpayOrderId
       ) {
+        checkPaymentSnapshot(
+          pendingSubscription,
+          payment
+        );
+
         return {
           subscription: pendingSubscription,
           payment,
@@ -278,12 +502,15 @@ export const purchaseSubscription = async (
       }
 
       throw createError(
-        "A subscription purchase is already pending. Complete or resolve it before purchasing another plan.",
+        "A subscription purchase is already pending. Please contact support to resolve the payment order.",
         409
       );
     }
 
-    // Fetch active plan
+    // ========================================
+    // FETCH ACTIVE PLAN
+    // ========================================
+
     const plan = await tx.plan.findFirst({
       where: {
         id: planId,
@@ -298,24 +525,22 @@ export const purchaseSubscription = async (
       );
     }
 
-    // Convert rupees into paise
-    const amount = plan.price
-      .mul(100)
-      .toNumber();
-
-    if (
-      !Number.isSafeInteger(amount) ||
-      amount <= 0 ||
-      amount > 2147483647
-    ) {
+    if (plan.currency !== "INR") {
       throw createError(
-        "Invalid subscription amount",
+        "Unsupported subscription currency",
         400
       );
     }
 
-    // Create plan snapshot
-    const subscription =
+    // Original amount without coupon
+
+    let amount = getPaymentAmount(plan.price);
+
+    // ========================================
+    // CREATE SUBSCRIPTION SNAPSHOT
+    // ========================================
+
+    let subscription =
       await tx.subscription.create({
         data: {
           userId,
@@ -324,6 +549,10 @@ export const purchaseSubscription = async (
           planName: plan.name,
           price: plan.price,
           currency: plan.currency,
+
+          couponCode: null,
+          discountAmount: 0,
+          finalAmount: plan.price,
 
           validityDays: plan.validityDays,
 
@@ -336,7 +565,72 @@ export const purchaseSubscription = async (
         },
       });
 
-    // Create pending payment
+    // ========================================
+    // APPLY AND RESERVE COUPON
+    // ========================================
+
+    if (normalizedCouponCode) {
+      const couponResult =
+        await reserveCouponUsage({
+          userId,
+          planId: plan.id,
+          subscriptionId: subscription.id,
+          couponCode: normalizedCouponCode,
+          tx,
+        });
+
+      // Amount is calculated by coupon service.
+      // Never trust the frontend payable amount.
+
+      amount =
+        couponResult.pricing.amountInPaise;
+
+      if (
+        !Number.isSafeInteger(amount) ||
+        amount <= 0 ||
+        amount > MAX_PAYMENT_AMOUNT
+      ) {
+        throw createError(
+          "Invalid discounted subscription amount",
+          400
+        );
+      }
+
+      // Coupon service updates the subscription
+      // couponCode, discountAmount and finalAmount.
+
+      subscription =
+        await tx.subscription.findUnique({
+          where: {
+            id: subscription.id,
+          },
+        });
+
+      if (!subscription) {
+        throw createError(
+          "Unable to load discounted subscription",
+          500
+        );
+      }
+
+      const expectedAmount =
+        getPaymentAmount(
+          subscription.finalAmount ??
+            subscription.price
+        );
+
+      if (expectedAmount !== amount) {
+        throw createError(
+          "Coupon payment amount mismatch",
+          500
+        );
+      }
+    }
+
+    // ========================================
+    // CREATE PENDING PAYMENT
+    // ========================================
+
     const payment =
       await tx.subscriptionPayment.create({
         data: {
@@ -358,9 +652,13 @@ export const purchaseSubscription = async (
     };
   });
 
-  let orderId = result.payment.razorpayOrderId;
+  // ==========================================
+  // CREATE RAZORPAY ORDER
+  // ==========================================
 
-  // Create Razorpay order outside DB transaction
+  let orderId =
+    result.payment.razorpayOrderId;
+
   if (!result.reused) {
     let order;
 
@@ -374,22 +672,38 @@ export const purchaseSubscription = async (
 
         notes: {
           type: "CUSTOMER_SUBSCRIPTION",
+
           userId,
           planId,
 
           subscriptionId:
             result.subscription.id,
+
+          couponCode:
+            result.subscription.couponCode || "",
+
+          originalAmount: String(
+            result.subscription.price
+          ),
+
+          discountAmount: String(
+            result.subscription.discountAmount ?? 0
+          ),
+
+          finalAmount: String(
+            result.subscription.finalAmount ??
+              result.subscription.price
+          ),
         },
       });
-
     } catch (error) {
       console.error(
         "Subscription Order Error:",
         error.message
       );
 
-      // Keep pending record for reconciliation.
-      // A network error does not prove that
+      // Keep the payment and coupon reservation.
+      // A network failure does not prove that
       // Razorpay failed to create the order.
 
       throw createError(
@@ -398,18 +712,45 @@ export const purchaseSubscription = async (
       );
     }
 
-    await prisma.subscriptionPayment.update({
-      where: {
-        id: result.payment.id,
-      },
+    if (
+      !order?.id ||
+      Number(order.amount) !== result.payment.amount ||
+      order.currency !== result.payment.currency
+    ) {
+      throw createError(
+        "Invalid payment order response. Please contact support.",
+        502
+      );
+    }
 
-      data: {
-        razorpayOrderId: order.id,
-      },
-    });
+    // Store Razorpay order ID only once.
+
+    const orderUpdate =
+      await prisma.subscriptionPayment.updateMany({
+        where: {
+          id: result.payment.id,
+          status: "PENDING",
+          razorpayOrderId: null,
+        },
+
+        data: {
+          razorpayOrderId: order.id,
+        },
+      });
+
+    if (orderUpdate.count !== 1) {
+      throw createError(
+        "Unable to save payment order. Please contact support.",
+        409
+      );
+    }
 
     orderId = order.id;
   }
+
+  // ==========================================
+  // FETCH FINAL SUBSCRIPTION DETAILS
+  // ==========================================
 
   const subscription =
     await prisma.subscription.findUnique({
@@ -420,14 +761,47 @@ export const purchaseSubscription = async (
       include: subscriptionInclude,
     });
 
+  if (!subscription) {
+    throw createError(
+      "Subscription not found",
+      404
+    );
+  }
+
+  const formattedSubscription =
+    formatSubscription(subscription);
+
   return {
-    subscription: formatSubscription(subscription),
+    subscription: formattedSubscription,
+
+    pricing: formattedSubscription.pricing,
+
+    coupon: subscription.couponUsage
+      ? {
+          code: subscription.couponCode,
+
+          discountType:
+            subscription.couponUsage.discountType,
+
+          discountValue: Number(
+            subscription.couponUsage.discountValue
+          ),
+
+          discountAmount: Number(
+            subscription.discountAmount
+          ),
+
+          status:
+            subscription.couponUsage.status,
+        }
+      : null,
 
     payment: {
       subscriptionId: subscription.id,
 
       razorpayOrderId: orderId,
 
+      // Actual discounted amount in paise
       amount: result.payment.amount,
 
       currency: result.payment.currency,
@@ -436,12 +810,16 @@ export const purchaseSubscription = async (
 
       name: subscription.planName,
 
-      description: `${subscription.validityDays} days subscription`,
+      description:
+        `${subscription.validityDays} days subscription`,
 
       prefill: {
         name: user.name || "",
         email: user.email || "",
-        contact: user.phone || "",
+        contact:
+          user.mobileNumber ||
+          user.phone ||
+          "",
       },
     },
   };
@@ -511,7 +889,10 @@ export const verifySubscriptionPayment = async (
     razorpaySignature,
   } = payload;
 
-  // Verify subscription ownership
+  // ==========================================
+  // VERIFY SUBSCRIPTION OWNERSHIP
+  // ==========================================
+
   const subscription =
     await prisma.subscription.findFirst({
       where: {
@@ -527,7 +908,10 @@ export const verifySubscriptionPayment = async (
     );
   }
 
-  // Fetch stored payment order
+  // ==========================================
+  // FETCH STORED PAYMENT
+  // ==========================================
+
   const payment =
     await prisma.subscriptionPayment.findFirst({
       where: {
@@ -544,7 +928,15 @@ export const verifySubscriptionPayment = async (
     );
   }
 
-  // Verify signature using stored order ID
+  checkPaymentSnapshot(
+    subscription,
+    payment
+  );
+
+  // ==========================================
+  // VERIFY SIGNATURE
+  // ==========================================
+
   const isValidSignature = verifySignature({
     orderId: payment.razorpayOrderId,
     paymentId: razorpayPaymentId,
@@ -558,7 +950,10 @@ export const verifySubscriptionPayment = async (
     );
   }
 
-  // Idempotent payment verification
+  // ==========================================
+  // IDEMPOTENT PAYMENT VERIFICATION
+  // ==========================================
+
   if (payment.status === "PAID") {
     if (
       payment.razorpayPaymentId !==
@@ -596,7 +991,10 @@ export const verifySubscriptionPayment = async (
     );
   }
 
-  // Fetch actual payment from Razorpay
+  // ==========================================
+  // FETCH ACTUAL RAZORPAY PAYMENT
+  // ==========================================
+
   const razorpay = getRazorpay();
 
   let razorpayPayment;
@@ -606,7 +1004,6 @@ export const verifySubscriptionPayment = async (
       await razorpay.payments.fetch(
         razorpayPaymentId
       );
-
   } catch (error) {
     console.error(
       "Razorpay Verification Error:",
@@ -619,10 +1016,14 @@ export const verifySubscriptionPayment = async (
     );
   }
 
-  // Verify order
+  // ==========================================
+  // VERIFY PAYMENT ID AND ORDER
+  // ==========================================
+
   if (
+    razorpayPayment.id !== razorpayPaymentId ||
     razorpayPayment.order_id !==
-    payment.razorpayOrderId
+      payment.razorpayOrderId
   ) {
     throw createError(
       "Payment order mismatch",
@@ -630,7 +1031,10 @@ export const verifySubscriptionPayment = async (
     );
   }
 
-  // Verify amount
+  // ==========================================
+  // VERIFY DISCOUNTED PAYMENT AMOUNT
+  // ==========================================
+
   if (
     Number(razorpayPayment.amount) !==
     payment.amount
@@ -641,7 +1045,10 @@ export const verifySubscriptionPayment = async (
     );
   }
 
-  // Verify currency
+  // ==========================================
+  // VERIFY CURRENCY
+  // ==========================================
+
   if (
     razorpayPayment.currency !==
     payment.currency
@@ -652,7 +1059,10 @@ export const verifySubscriptionPayment = async (
     );
   }
 
-  // Verify captured payment
+  // ==========================================
+  // VERIFY CAPTURED PAYMENT
+  // ==========================================
+
   if (
     razorpayPayment.status !== "captured" ||
     razorpayPayment.captured !== true
@@ -664,7 +1074,9 @@ export const verifySubscriptionPayment = async (
   }
 
   if (
-    Number(razorpayPayment.amount_refunded || 0) > 0
+    Number(
+      razorpayPayment.amount_refunded || 0
+    ) > 0
   ) {
     throw createError(
       "Payment has already been refunded",
@@ -672,13 +1084,19 @@ export const verifySubscriptionPayment = async (
     );
   }
 
-  // Activate subscription securely
+  // ==========================================
+  // ACTIVATE SUBSCRIPTION AND REDEEM COUPON
+  // ==========================================
+
   try {
     const activatedSubscription =
       await runTransaction(async (tx) => {
         const now = new Date();
 
-        // Expire old subscriptions
+        // ====================================
+        // EXPIRE OLD SUBSCRIPTIONS
+        // ====================================
+
         await tx.subscription.updateMany({
           where: {
             userId,
@@ -694,13 +1112,23 @@ export const verifySubscriptionPayment = async (
           },
         });
 
-        // Recheck payment inside transaction
+        // ====================================
+        // RECHECK PAYMENT
+        // ====================================
+
         const currentPayment =
           await tx.subscriptionPayment.findUnique({
             where: {
               id: payment.id,
             },
           });
+
+        if (!currentPayment) {
+          throw createError(
+            "Payment not found",
+            404
+          );
+        }
 
         if (
           currentPayment.status === "PAID" &&
@@ -725,7 +1153,22 @@ export const verifySubscriptionPayment = async (
           );
         }
 
-        // Prevent payment ID reuse
+        if (
+          currentPayment.razorpayOrderId !==
+            payment.razorpayOrderId ||
+          currentPayment.amount !== payment.amount ||
+          currentPayment.currency !== payment.currency
+        ) {
+          throw createError(
+            "Payment details have changed",
+            409
+          );
+        }
+
+        // ====================================
+        // PREVENT PAYMENT ID REUSE
+        // ====================================
+
         const duplicatePayment =
           await tx.subscriptionPayment.findFirst({
             where: {
@@ -744,7 +1187,10 @@ export const verifySubscriptionPayment = async (
           );
         }
 
-        // Prevent multiple active subscriptions
+        // ====================================
+        // PREVENT MULTIPLE ACTIVE PLANS
+        // ====================================
+
         const existingActive =
           await tx.subscription.findFirst({
             where: {
@@ -768,6 +1214,10 @@ export const verifySubscriptionPayment = async (
           );
         }
 
+        // ====================================
+        // FETCH CURRENT SUBSCRIPTION
+        // ====================================
+
         const currentSubscription =
           await tx.subscription.findFirst({
             where: {
@@ -784,7 +1234,15 @@ export const verifySubscriptionPayment = async (
           );
         }
 
-        // Calculate validity
+        checkPaymentSnapshot(
+          currentSubscription,
+          currentPayment
+        );
+
+        // ====================================
+        // CALCULATE VALIDITY
+        // ====================================
+
         const startsAt = now;
 
         const expiresAt = new Date(
@@ -793,7 +1251,10 @@ export const verifySubscriptionPayment = async (
               DAY_IN_MS
         );
 
-        // Update payment
+        // ====================================
+        // UPDATE PAYMENT STATUS
+        // ====================================
+
         const paymentUpdate =
           await tx.subscriptionPayment.updateMany({
             where: {
@@ -817,7 +1278,25 @@ export const verifySubscriptionPayment = async (
           );
         }
 
-        // Activate subscription
+        // ====================================
+        // REDEEM COUPON
+        // ====================================
+
+        // Coupon redemption and subscription
+        // activation happen in the same transaction.
+        //
+        // Without coupon this helper returns null.
+        // With coupon it changes RESERVED to REDEEMED.
+
+        await redeemCouponUsage(
+          subscriptionId,
+          tx
+        );
+
+        // ====================================
+        // ACTIVATE SUBSCRIPTION
+        // ====================================
+
         const subscriptionUpdate =
           await tx.subscription.updateMany({
             where: {
@@ -853,7 +1332,6 @@ export const verifySubscriptionPayment = async (
     return formatSubscription(
       activatedSubscription
     );
-
   } catch (error) {
     if (error.code === "P2002") {
       throw createError(
@@ -1010,6 +1488,13 @@ export const getAllSubscriptions = async (
         },
       },
 
+      // Search subscriptions by coupon code
+      {
+        couponCode: {
+          contains: keyword,
+        },
+      },
+
       {
         user: {
           is: {
@@ -1034,6 +1519,16 @@ export const getAllSubscriptions = async (
         user: {
           is: {
             phone: {
+              contains: keyword,
+            },
+          },
+        },
+      },
+
+      {
+        user: {
+          is: {
+            mobileNumber: {
               contains: keyword,
             },
           },
@@ -1068,6 +1563,7 @@ export const getAllSubscriptions = async (
               name: true,
               email: true,
               phone: true,
+              mobileNumber: true,
               profilePhoto: true,
               status: true,
             },
@@ -1123,6 +1619,7 @@ export const getAdminSubscriptionById = async (
             name: true,
             email: true,
             phone: true,
+            mobileNumber: true,
             profilePhoto: true,
             status: true,
           },
@@ -1170,8 +1667,9 @@ export const cancelSubscription = async (
     );
   }
 
-  // Pending payments require reconciliation.
-  // Do not cancel an order that may still be paid.
+  // Pending payment requires reconciliation.
+  // Do not release reserved coupons while an
+  // existing Razorpay order may still be paid.
 
   if (subscription.status === "PENDING") {
     throw createError(
@@ -1210,6 +1708,10 @@ export const cancelSubscription = async (
       409
     );
   }
+
+  // Redeemed coupon remains redeemed.
+  // Cancelling an active subscription does not
+  // automatically refund payment or restore coupon usage.
 
   const updatedSubscription =
     await prisma.subscription.findUnique({
@@ -1270,14 +1772,14 @@ export const checkSubscriptionBookingPermission =
 // INCREMENT BOOKING USAGE
 // ============================================
 
-// Call this inside the SAME database transaction
-// that creates or confirms a booking.
+// Call this inside the same database transaction
+// that creates the booking.
 
 export const consumeBookingUsage = async (
   userId,
   tx
 ) => {
-  if (!tx) {
+  if (!tx || tx === prisma) {
     throw createError(
       "Booking transaction is required",
       500

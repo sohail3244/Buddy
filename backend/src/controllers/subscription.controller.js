@@ -1,3 +1,4 @@
+
 import * as SubscriptionService from "../services/subscription.service.js";
 
 // ============================================
@@ -34,19 +35,32 @@ const handleError = (res, error) => {
 export const purchaseSubscription = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { planId } = req.body;
+
+    // Coupon code is optional
+    const { planId, couponCode } = req.body;
 
     const result =
       await SubscriptionService.purchaseSubscription(
         userId,
-        planId
+        planId,
+        couponCode
       );
 
     return res.status(200).json({
       success: true,
+
       message: "Subscription payment order is ready",
+
       data: {
         subscription: result.subscription,
+
+        // Original price, discount and final price
+        pricing: result.pricing,
+
+        // Applied coupon details
+        coupon: result.coupon ?? null,
+
+        // Razorpay payment details
         payment: result.payment,
       },
     });
@@ -75,9 +89,11 @@ export const verifySubscriptionPayment = async (
 
     return res.status(200).json({
       success: true,
+
       message: subscription.isActive
         ? "Payment verified and subscription is active"
         : "Payment already verified",
+
       data: {
         subscription,
       },
@@ -103,9 +119,11 @@ export const getMySubscription = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+
       message: subscription
         ? "Active subscription fetched successfully"
         : "No active subscription found",
+
       data: {
         hasActiveSubscription:
           subscription?.isActive === true,
@@ -129,6 +147,7 @@ export const getMySubscriptionHistory = async (
 ) => {
   try {
     const userId = req.user.id;
+
     const query = req.validatedQuery;
 
     const result =
@@ -139,7 +158,9 @@ export const getMySubscriptionHistory = async (
 
     return res.status(200).json({
       success: true,
+
       message: "Subscription history fetched successfully",
+
       data: {
         subscriptions: result.subscriptions,
         pagination: result.pagination,
@@ -169,9 +190,11 @@ export const checkBookingPermission = async (
 
     return res.status(200).json({
       success: true,
+
       message: result.allowed
         ? "Subscription booking eligibility confirmed"
         : result.reason,
+
       data: {
         allowed: result.allowed,
         reason: result.reason,
@@ -202,7 +225,9 @@ export const getAllSubscriptions = async (
 
     return res.status(200).json({
       success: true,
+
       message: "Subscriptions fetched successfully",
+
       data: {
         subscriptions: result.subscriptions,
         pagination: result.pagination,
@@ -232,7 +257,9 @@ export const getAdminSubscriptionById = async (
 
     return res.status(200).json({
       success: true,
+
       message: "Subscription details fetched successfully",
+
       data: {
         subscription,
       },
@@ -261,7 +288,9 @@ export const cancelSubscription = async (
 
     return res.status(200).json({
       success: true,
+
       message: "Subscription cancelled successfully",
+
       data: {
         subscription,
       },

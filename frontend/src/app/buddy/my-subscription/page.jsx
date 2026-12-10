@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, {
@@ -30,11 +31,13 @@ import {
   Infinity as InfinityIcon,
   LockKeyhole,
   Receipt,
+  TicketPercent,
+  X,
 } from "lucide-react";
 
-import {
-  useActivePlans,
-} from "@/hooks/usePlan";
+import { useActivePlans } from "@/hooks/usePlan";
+
+import { useValidateCoupon } from "@/hooks/useCoupon";
 
 import {
   useMySubscription,
@@ -76,20 +79,23 @@ const formatDate = (date) => {
     return "—";
   }
 
-  return parsedDate.toLocaleDateString(
-    "en-IN",
-    {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }
-  );
+  return parsedDate.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 };
 
 const getFeatures = (features) => {
-  return Array.isArray(features)
-    ? features
-    : [];
+  return Array.isArray(features) ? features : [];
+};
+
+const getSubscriptionAmount = (subscription) => {
+  return (
+    subscription?.finalAmount ??
+    subscription?.price ??
+    0
+  );
 };
 
 const STATUS_STYLES = {
@@ -107,7 +113,7 @@ const STATUS_STYLES = {
 };
 
 // ============================================
-// LOAD RAZORPAY CHECKOUT SCRIPT
+// RAZORPAY SCRIPT
 // ============================================
 
 let razorpayScriptPromise = null;
@@ -125,40 +131,33 @@ const loadRazorpayScript = () => {
     return razorpayScriptPromise;
   }
 
-  razorpayScriptPromise = new Promise(
-    (resolve) => {
-      const script =
-        document.createElement("script");
+  razorpayScriptPromise = new Promise((resolve) => {
+    const script = document.createElement("script");
 
-      script.src =
-        "https://checkout.razorpay.com/v1/checkout.js";
+    script.src =
+      "https://checkout.razorpay.com/v1/checkout.js";
 
-      script.async = true;
+    script.async = true;
 
-      script.onload = () => {
-        const loaded = Boolean(
-          window.Razorpay
-        );
+    script.onload = () => {
+      const loaded = Boolean(window.Razorpay);
 
-        if (!loaded) {
-          razorpayScriptPromise = null;
-          script.remove();
-        }
-
-        resolve(loaded);
-      };
-
-      script.onerror = () => {
-        script.remove();
-
+      if (!loaded) {
         razorpayScriptPromise = null;
+        script.remove();
+      }
 
-        resolve(false);
-      };
+      resolve(loaded);
+    };
 
-      document.body.appendChild(script);
-    }
-  );
+    script.onerror = () => {
+      script.remove();
+      razorpayScriptPromise = null;
+      resolve(false);
+    };
+
+    document.body.appendChild(script);
+  });
 
   return razorpayScriptPromise;
 };
@@ -170,10 +169,7 @@ const loadRazorpayScript = () => {
 function useQueryErrorToast(error, id) {
   useEffect(() => {
     if (error) {
-      toast.error(
-        getErrorMessage(error),
-        { id }
-      );
+      toast.error(getErrorMessage(error), { id });
     }
   }, [error, id]);
 }
@@ -205,7 +201,7 @@ function LoadingState({
   message = "Loading subscription...",
 }) {
   return (
-    <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 rounded-2xl border border-slate-100 bg-white">
+    <div className="flex min-h-50 flex-col items-center justify-center gap-3 rounded-2xl border border-slate-100 bg-white">
       <Loader2
         size={30}
         className="animate-spin text-indigo-600"
@@ -224,7 +220,7 @@ function LoadingState({
 
 function ErrorState({ error, onRetry }) {
   return (
-    <div className="flex min-h-[200px] flex-col items-center justify-center rounded-2xl border border-rose-100 bg-white p-5 text-center">
+    <div className="flex min-h-50 flex-col items-center justify-center rounded-2xl border border-rose-100 bg-white p-5 text-center">
       <AlertCircle
         size={32}
         className="text-rose-500"
@@ -234,7 +230,7 @@ function ErrorState({ error, onRetry }) {
         Unable to load data
       </h3>
 
-      <p className="mt-2 break-words text-sm text-slate-500">
+      <p className="mt-2 wrap-break-word text-sm text-slate-500">
         {getErrorMessage(error)}
       </p>
 
@@ -246,6 +242,422 @@ function ErrorState({ error, onRetry }) {
         <RefreshCw size={16} />
         Try Again
       </button>
+    </div>
+  );
+}
+
+// ============================================
+// COUPON PRICE SUMMARY
+// ============================================
+
+function CouponPriceSummary({
+  couponCode,
+  originalAmount,
+  discountAmount,
+  finalAmount,
+  pending = false,
+}) {
+  if (!couponCode) return null;
+
+  return (
+    <div className="mt-4 min-w-0 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:p-4">
+
+      <div className="flex items-center gap-2">
+
+        <TicketPercent
+          size={19}
+          className="shrink-0 text-emerald-600"
+        />
+
+        <div className="min-w-0">
+
+          <p className="break-all text-sm font-bold text-emerald-700">
+            {couponCode}
+          </p>
+
+          <p className="mt-0.5 text-[11px] text-emerald-600">
+            {pending
+              ? "Coupon reserved for pending payment"
+              : "Coupon discount"}
+          </p>
+
+        </div>
+
+      </div>
+
+      <div className="space-y-2">
+
+        <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600">
+          <span>Original Price</span>
+
+          <span className="line-through">
+            {formatPrice(originalAmount)}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold text-emerald-700">
+          <span>Coupon Discount</span>
+
+          <span>
+            -{formatPrice(discountAmount)}
+          </span>
+        </div>
+
+        <div className="border-t border-dashed border-emerald-200" />
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-bold text-slate-800">
+            Final Amount
+          </span>
+
+          <span className="text-lg font-extrabold text-emerald-700">
+            {formatPrice(finalAmount)}
+          </span>
+        </div>
+
+      </div>
+
+    </div>
+  );
+}
+
+// ============================================
+// COUPON INPUT COMPONENT
+// ============================================
+
+function CouponSection({
+  plan,
+  appliedCoupon,
+  onApply,
+  onRemove,
+  onValidationChange,
+  disabled,
+}) {
+  const [couponCode, setCouponCode] = useState("");
+
+  const [couponError, setCouponError] = useState("");
+
+  const applyingRef = useRef(false);
+
+  const validateMutation = useValidateCoupon();
+
+  const handleApplyCoupon = async () => {
+    if (disabled || applyingRef.current) {
+      return;
+    }
+
+    const code = couponCode.trim().toUpperCase();
+
+    setCouponError("");
+
+    if (!code) {
+      toast.error("Please enter a coupon code");
+      return;
+    }
+
+    if (!/^[A-Z0-9_-]{3,50}$/.test(code)) {
+      const message = "Please enter a valid coupon code";
+
+      setCouponError(message);
+      toast.error(message);
+
+      return;
+    }
+
+    applyingRef.current = true;
+
+    onValidationChange(true);
+
+    try {
+      const response =
+        await validateMutation.mutateAsync({
+          planId: plan.id,
+          couponCode: code,
+        });
+
+      const data = response?.data;
+
+      if (
+        data?.valid !== true ||
+        !data?.coupon?.code ||
+        !data?.pricing ||
+        data?.plan?.id !== plan.id
+      ) {
+        throw new Error(
+          response?.message ||
+          "Unable to validate coupon"
+        );
+      }
+
+      const originalAmount = Number(
+        data.pricing.originalAmount
+      );
+
+      const discountAmount = Number(
+        data.pricing.discountAmount
+      );
+
+      const finalAmount = Number(
+        data.pricing.finalAmount
+      );
+
+      if (
+        !Number.isFinite(originalAmount) ||
+        !Number.isFinite(discountAmount) ||
+        !Number.isFinite(finalAmount) ||
+        originalAmount <= 0 ||
+        discountAmount <= 0 ||
+        finalAmount <= 0
+      ) {
+        throw new Error(
+          "Invalid coupon pricing received"
+        );
+      }
+
+      onApply(data);
+
+      setCouponCode(data.coupon.code);
+
+      toast.success(
+        `Coupon applied! You saved ${formatPrice(
+          discountAmount
+        )}`
+      );
+    } catch (error) {
+      const message = getErrorMessage(
+        error,
+        "Unable to apply coupon"
+      );
+
+      setCouponError(message);
+
+      toast.error(message);
+    } finally {
+      applyingRef.current = false;
+
+      onValidationChange(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    if (disabled || applyingRef.current) return;
+
+    onRemove();
+
+    setCouponCode("");
+
+    setCouponError("");
+
+    validateMutation.reset();
+
+    toast.success("Coupon removed successfully");
+  };
+
+  const busy =
+    disabled || validateMutation.isPending;
+
+  return (
+    <div className="mt-5 min-w-0 space-y-3 rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/40 p-3 sm:p-4">
+
+      <div className="flex items-center gap-2">
+
+        <TicketPercent
+          size={19}
+          className="shrink-0 text-indigo-600"
+        />
+
+        <h4 className="text-sm font-bold text-slate-800">
+          Have a Coupon Code?
+        </h4>
+
+      </div>
+
+      {!appliedCoupon ? (
+        <>
+          <div className="flex min-w-0 gap-2">
+
+            <input
+              type="text"
+              aria-label={`Coupon code for ${plan.name}`}
+              value={couponCode}
+              maxLength={50}
+              disabled={busy}
+              autoComplete="off"
+              placeholder="Enter coupon code"
+              onChange={(event) => {
+                setCouponCode(
+                  event.target.value
+                    .toUpperCase()
+                    .replace(/\s/g, "")
+                );
+
+                setCouponError("");
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  handleApplyCoupon();
+                }
+              }}
+              className={`min-w-0 flex-1 rounded-xl border bg-white px-3 py-3 text-xs font-semibold uppercase text-slate-800 outline-none transition disabled:opacity-60 sm:text-sm ${
+                couponError
+                  ? "border-rose-300 focus:border-rose-500"
+                  : "border-slate-200 focus:border-indigo-500"
+              }`}
+            />
+
+            <button
+              type="button"
+              disabled={
+                busy || !couponCode.trim()
+              }
+              onClick={handleApplyCoupon}
+              className="flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-3 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+            >
+              {validateMutation.isPending ? (
+                <Loader2
+                  size={17}
+                  className="animate-spin"
+                />
+              ) : (
+                "Apply"
+              )}
+            </button>
+
+          </div>
+
+          {couponError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-1.5 text-xs text-rose-600"
+            >
+              <AlertCircle
+                size={14}
+                className="mt-0.5 shrink-0"
+              />
+
+              <span className="wrap-break-word">
+                {couponError}
+              </span>
+            </div>
+          ) : (
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              Apply a valid coupon to get an additional
+              discount on your membership.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+
+            <div className="flex min-w-0 items-center gap-2">
+
+              <CheckCircle2
+                size={20}
+                className="shrink-0 text-emerald-600"
+              />
+
+              <div className="min-w-0">
+
+                <p className="break-all text-sm font-bold text-emerald-700">
+                  {appliedCoupon.coupon.code}
+                </p>
+
+                <p className="mt-0.5 text-[11px] text-emerald-600">
+                  Coupon applied successfully
+                </p>
+
+              </div>
+
+            </div>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRemoveCoupon}
+              className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+            >
+              <X size={14} />
+
+              Remove
+            </button>
+
+          </div>
+
+          {appliedCoupon.coupon.title && (
+            <p className="wrap-break-word text-xs font-medium text-slate-600">
+              {appliedCoupon.coupon.title}
+            </p>
+          )}
+
+          <div className="space-y-3 rounded-xl border border-slate-100 bg-white p-3">
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+
+              <span className="text-slate-500">
+                Original Price
+              </span>
+
+              <span className="font-medium text-slate-700 line-through">
+                {formatPrice(
+                  appliedCoupon.pricing.originalAmount
+                )}
+              </span>
+
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+
+              <span className="text-emerald-600">
+                Coupon Discount
+              </span>
+
+              <span className="font-bold text-emerald-600">
+                -{formatPrice(
+                  appliedCoupon.pricing.discountAmount
+                )}
+              </span>
+
+            </div>
+
+            <div className="border-t border-dashed border-slate-200" />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+
+              <span className="text-sm font-bold text-slate-900">
+                Total Payable
+              </span>
+
+              <span className="text-xl font-extrabold text-indigo-600">
+                {formatPrice(
+                  appliedCoupon.pricing.finalAmount
+                )}
+              </span>
+
+            </div>
+
+          </div>
+
+          <div className="rounded-lg bg-emerald-100 px-3 py-2 text-center text-xs font-bold text-emerald-700">
+
+            You save{" "}
+
+            {formatPrice(
+              appliedCoupon.pricing.discountAmount
+            )}{" "}
+
+            on this subscription!
+
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            Coupon eligibility and final price will be
+            confirmed during checkout.
+          </p>
+        </>
+      )}
+
     </div>
   );
 }
@@ -270,10 +682,7 @@ function ActiveSubscriptionCard({
 
   const remainingBookings =
     subscription.remainingBookings ??
-    Math.max(
-      0,
-      bookingLimit - usedBookings
-    );
+    Math.max(0, bookingLimit - usedBookings);
 
   const remainingDays =
     subscription.remainingDays ?? 0;
@@ -308,18 +717,18 @@ function ActiveSubscriptionCard({
     false;
 
   return (
-    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-950 via-indigo-700 to-violet-600 text-white shadow-xl">
-      {/* Background Decoration */}
+    <div className="relative overflow-hidden rounded-3xl bg-linear-to-br from-indigo-950 via-indigo-700 to-violet-600 text-white shadow-xl">
 
       <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/10 blur-3xl" />
 
       <div className="pointer-events-none absolute -bottom-24 -left-20 h-72 w-72 rounded-full bg-violet-300/20 blur-3xl" />
 
       <div className="relative p-5 sm:p-7 lg:p-8">
-        {/* Header */}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
+
           <div className="flex items-center gap-2">
+
             <Crown
               size={23}
               className="text-amber-300"
@@ -328,117 +737,139 @@ function ActiveSubscriptionCard({
             <span className="text-xs font-bold uppercase tracking-widest text-indigo-100">
               Your Current Plan
             </span>
+
           </div>
 
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/20 bg-emerald-400/15 px-3 py-1.5 text-xs font-bold text-emerald-100">
+
             <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
 
             Active
+
           </span>
+
         </div>
 
-        {/* Plan Name */}
-
         <div className="mt-6">
-          <h2 className="break-words text-2xl font-extrabold tracking-tight sm:text-3xl lg:text-4xl">
+
+          <h2 className="wrap-break-word text-2xl font-extrabold tracking-tight sm:text-3xl lg:text-4xl">
             {subscription.planName}
           </h2>
 
           <div className="mt-2 flex flex-wrap items-baseline gap-2">
+
+            {Number(subscription.discountAmount) > 0 && (
+              <span className="text-lg text-indigo-200 line-through">
+                {formatPrice(subscription.price)}
+              </span>
+            )}
+
             <span className="text-2xl font-bold">
               {formatPrice(
-                subscription.price
+                getSubscriptionAmount(subscription)
               )}
             </span>
 
             <span className="text-sm text-indigo-200">
               / {subscription.validityDays} days
             </span>
+
           </div>
+
+          {subscription.couponCode && (
+            <div className="mt-4 inline-flex max-w-full flex-wrap items-center gap-2 rounded-xl border border-emerald-300/20 bg-emerald-400/15 px-3 py-2 text-xs font-bold text-emerald-100">
+
+              <TicketPercent size={17} />
+
+              <span className="break-all">
+                {subscription.couponCode}
+              </span>
+
+              <span>
+                · Saved{" "}
+                {formatPrice(
+                  subscription.discountAmount
+                )}
+              </span>
+
+            </div>
+          )}
+
         </div>
 
-        {/* Statistics */}
+        {/* STATISTICS */}
 
         <div className="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-2xl border border-white/10 bg-white/10 p-3 backdrop-blur-sm sm:p-4">
-            <Clock3
-              size={20}
-              className="text-indigo-200"
-            />
 
-            <p className="mt-3 text-xs text-indigo-200">
-              Remaining Days
-            </p>
-
-            <p className="mt-1 text-xl font-bold sm:text-2xl">
-              {remainingDays}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-white/10 p-3 backdrop-blur-sm sm:p-4">
-            <CalendarCheck
-              size={20}
-              className="text-indigo-200"
-            />
-
-            <p className="mt-3 text-xs text-indigo-200">
-              Remaining Bookings
-            </p>
-
-            <p className="mt-1 break-words text-lg font-bold sm:text-2xl">
-              {isUnlimited
+          {[
+            {
+              icon: Clock3,
+              label: "Remaining Days",
+              value: remainingDays,
+            },
+            {
+              icon: CalendarCheck,
+              label: "Remaining Bookings",
+              value: isUnlimited
                 ? "Unlimited"
-                : remainingBookings}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-white/10 p-3 backdrop-blur-sm sm:p-4">
-            <Package
-              size={20}
-              className="text-indigo-200"
-            />
-
-            <p className="mt-3 text-xs text-indigo-200">
-              Used Bookings
-            </p>
-
-            <p className="mt-1 text-xl font-bold sm:text-2xl">
-              {usedBookings}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-white/10 p-3 backdrop-blur-sm sm:p-4">
-            <CalendarDays
-              size={20}
-              className="text-indigo-200"
-            />
-
-            <p className="mt-3 text-xs text-indigo-200">
-              Expires On
-            </p>
-
-            <p className="mt-1 text-sm font-bold sm:text-lg">
-              {formatDate(
+                : remainingBookings,
+            },
+            {
+              icon: Package,
+              label: "Used Bookings",
+              value: usedBookings,
+            },
+            {
+              icon: CalendarDays,
+              label: "Expires On",
+              value: formatDate(
                 subscription.expiresAt
-              )}
-            </p>
-          </div>
+              ),
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <div
+                key={item.label}
+                className="min-w-0 rounded-2xl border border-white/10 bg-white/10 p-3 backdrop-blur-sm sm:p-4"
+              >
+                <Icon
+                  size={20}
+                  className="text-indigo-200"
+                />
+
+                <p className="mt-3 text-xs text-indigo-200">
+                  {item.label}
+                </p>
+
+                <p className="mt-1 wrap-break-word text-base font-bold sm:text-xl">
+                  {item.value}
+                </p>
+
+              </div>
+            );
+          })}
+
         </div>
 
-        {/* Booking Usage */}
+        {/* BOOKING USAGE */}
 
         <div className="mt-7 space-y-5">
+
           {!isUnlimited ? (
             <div>
+
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+
                 <span className="font-medium text-indigo-100">
                   Booking Usage
                 </span>
 
                 <span className="font-semibold">
-                  {usedBookings} of{" "}
-                  {bookingLimit} used
+                  {usedBookings} of {bookingLimit} used
                 </span>
+
               </div>
 
               <div
@@ -458,28 +889,33 @@ function ActiveSubscriptionCard({
                   className={`h-full rounded-full transition-all duration-500 ${
                     usagePercentage >= 100
                       ? "bg-rose-400"
-                      : "bg-gradient-to-r from-indigo-300 to-violet-200"
+                      : "bg-linear-to-r from-indigo-300 to-violet-200"
                   }`}
                 />
               </div>
+
             </div>
           ) : (
             <div className="flex items-center gap-3 rounded-xl bg-white/10 p-3">
+
               <InfinityIcon
                 size={24}
-                className="text-indigo-200"
+                className="shrink-0 text-indigo-200"
               />
 
               <p className="text-sm font-medium">
                 Enjoy unlimited companion bookings
               </p>
+
             </div>
           )}
 
-          {/* Validity Progress */}
+          {/* VALIDITY */}
 
           <div>
+
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+
               <span className="font-medium text-indigo-100">
                 Subscription Validity
               </span>
@@ -487,70 +923,77 @@ function ActiveSubscriptionCard({
               <span className="font-semibold">
                 {remainingDays} days remaining
               </span>
+
             </div>
 
             <div className="h-2.5 overflow-hidden rounded-full bg-white/15">
+
               <div
                 style={{
                   width: `${validityPercentage}%`,
                 }}
                 className="h-full rounded-full bg-emerald-400 transition-all duration-500"
               />
+
             </div>
+
           </div>
+
         </div>
 
-        {/* Features */}
+        {/* FEATURES */}
 
-        {getFeatures(
-          subscription.features
-        ).length > 0 && (
+        {getFeatures(subscription.features).length > 0 && (
           <div className="mt-7 border-t border-white/15 pt-5">
+
             <h3 className="mb-4 text-sm font-bold">
               Your Plan Benefits
             </h3>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {getFeatures(
-                subscription.features
-              ).map((feature, index) => (
-                <div
-                  key={index}
-                  className="flex min-w-0 items-start gap-2.5"
-                >
-                  <CheckCircle2
-                    size={17}
-                    className="mt-0.5 shrink-0 text-emerald-300"
-                  />
 
-                  <span className="break-words text-sm text-indigo-100">
-                    {feature}
-                  </span>
-                </div>
-              ))}
+              {getFeatures(subscription.features).map(
+                (feature, index) => (
+                  <div
+                    key={index}
+                    className="flex min-w-0 items-start gap-2.5"
+                  >
+
+                    <CheckCircle2
+                      size={17}
+                      className="mt-0.5 shrink-0 text-emerald-300"
+                    />
+
+                    <span className="wrap-break-word text-sm text-indigo-100">
+                      {feature}
+                    </span>
+
+                  </div>
+                )
+              )}
+
             </div>
+
           </div>
         )}
 
-        {/* Subscription Dates */}
+        {/* DATES */}
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-5 text-xs text-indigo-200 sm:text-sm">
+
           <span>
             Started:{" "}
-            {formatDate(
-              subscription.startsAt
-            )}
+            {formatDate(subscription.startsAt)}
           </span>
 
           <span>
             Valid until:{" "}
-            {formatDate(
-              subscription.expiresAt
-            )}
+            {formatDate(subscription.expiresAt)}
           </span>
+
         </div>
 
-        {/* Booking Permission */}
+        {/* BOOKING PERMISSION */}
 
         <div
           className={`mt-5 flex items-start gap-3 rounded-xl border p-3 sm:p-4 ${
@@ -559,6 +1002,7 @@ function ActiveSubscriptionCard({
               : "border-amber-300/20 bg-amber-400/10"
           }`}
         >
+
           {canBook ? (
             <CheckCircle2
               size={20}
@@ -572,26 +1016,32 @@ function ActiveSubscriptionCard({
           )}
 
           <p className="text-sm font-medium">
+
             {canBook
               ? "You are eligible to create companion bookings."
               : permission?.reason ||
                 "Booking is currently unavailable under your subscription."}
+
           </p>
+
         </div>
+
       </div>
+
     </div>
   );
 }
 
 // ============================================
-// NO ACTIVE SUBSCRIPTION CARD
+// NO ACTIVE SUBSCRIPTION
 // ============================================
 
 function NoSubscriptionCard({
   onExplorePlans,
 }) {
   return (
-    <div className="relative overflow-hidden rounded-3xl border border-indigo-100 bg-gradient-to-br from-white to-indigo-50 p-6 text-center shadow-sm sm:p-10">
+    <div className="relative overflow-hidden rounded-3xl border border-indigo-100 bg-linear-to-br from-white to-indigo-50 p-6 text-center shadow-sm sm:p-10">
+
       <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-indigo-100 text-indigo-600">
         <Crown size={38} />
       </div>
@@ -601,8 +1051,8 @@ function NoSubscriptionCard({
       </h2>
 
       <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-slate-500 sm:text-base">
-        Unlock companion bookings by choosing
-        a membership plan that suits your needs.
+        Unlock companion bookings by choosing a
+        membership plan that suits your needs.
       </p>
 
       <button
@@ -614,6 +1064,7 @@ function NoSubscriptionCard({
 
         <ArrowRight size={18} />
       </button>
+
     </div>
   );
 }
@@ -630,6 +1081,11 @@ function AvailablePlanCard({
   purchasingPlanId,
   paymentBusy,
   purchaseReady,
+  appliedCoupon,
+  onApplyCoupon,
+  onRemoveCoupon,
+  onCouponValidationChange,
+  couponValidationBusy,
 }) {
   const isCurrentPlan =
     activeSubscription?.planId === plan.id;
@@ -649,13 +1105,30 @@ function AvailablePlanCard({
   const isUnlimited =
     plan.bookingLimit === null;
 
-  const features = getFeatures(
-    plan.features
-  );
+  const features = getFeatures(plan.features);
+
+  const originalAmount = isPendingPlan
+    ? pendingSubscription.price
+    : appliedCoupon?.pricing?.originalAmount ??
+      plan.price;
+
+  const discountAmount = isPendingPlan
+    ? Number(
+        pendingSubscription.discountAmount || 0
+      )
+    : Number(
+        appliedCoupon?.pricing?.discountAmount || 0
+      );
+
+  const payableAmount = isPendingPlan
+    ? getSubscriptionAmount(pendingSubscription)
+    : appliedCoupon?.pricing?.finalAmount ??
+      plan.price;
 
   const disabled =
     hasActiveSubscription ||
     paymentBusy ||
+    couponValidationBusy ||
     !purchaseReady ||
     (
       hasPendingSubscription &&
@@ -674,7 +1147,9 @@ function AvailablePlanCard({
             ? "Payment Pending"
             : !purchaseReady
               ? "Checking Subscription..."
-              : "Buy Now";
+              : couponValidationBusy
+                ? "Checking Coupon..."
+                : "Buy Now";
 
   return (
     <div
@@ -684,22 +1159,27 @@ function AvailablePlanCard({
           : "border-slate-200"
       }`}
     >
-      {/* Popular Banner */}
+
+      {/* POPULAR BANNER */}
 
       {plan.isPopular ? (
-        <div className="flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white">
+        <div className="flex items-center justify-center gap-2 bg-linear-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white">
+
           <Sparkles size={15} />
 
           Most Popular
+
         </div>
       ) : (
         <div className="h-2 bg-slate-100" />
       )}
 
       <div className="flex flex-1 flex-col p-5 sm:p-6">
-        {/* Icon and Status */}
+
+        {/* ICON AND STATUS */}
 
         <div className="flex flex-wrap items-start justify-between gap-2">
+
           <div
             className={`rounded-2xl p-3.5 ${
               plan.isPopular
@@ -707,11 +1187,13 @@ function AvailablePlanCard({
                 : "bg-slate-100 text-slate-600"
             }`}
           >
+
             {plan.isPopular ? (
               <Crown size={27} />
             ) : (
               <Sparkles size={27} />
             )}
+
           </div>
 
           {isCurrentPlan && (
@@ -720,39 +1202,71 @@ function AvailablePlanCard({
             </span>
           )}
 
-          {isPendingPlan &&
-            !isCurrentPlan && (
-              <StatusBadge status="PENDING" />
-            )}
+          {isPendingPlan && !isCurrentPlan && (
+            <StatusBadge status="PENDING" />
+          )}
+
         </div>
 
-        {/* Name */}
+        {/* PLAN NAME */}
 
-        <h3 className="mt-5 break-words text-xl font-extrabold text-slate-900 sm:text-2xl">
+        <h3 className="mt-5 wrap-break-word text-xl font-extrabold text-slate-900 sm:text-2xl">
           {plan.name}
         </h3>
 
-        <p className="mt-2 min-h-[40px] break-words text-sm leading-relaxed text-slate-500">
+        <p className="mt-2 min-h-10 wrap-break-word text-sm leading-relaxed text-slate-500">
           {plan.description ||
             "Unlock membership benefits and companion bookings."}
         </p>
 
-        {/* Pricing */}
+        {/* PRICE */}
 
-        <div className="mt-6 flex flex-wrap items-baseline gap-1.5">
-          <span className="break-all text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-            {formatPrice(plan.price)}
-          </span>
+        <div className="mt-6">
 
-          <span className="text-sm text-slate-400">
-            / {plan.validityDays} days
-          </span>
+          {discountAmount > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+
+              <span className="text-base font-medium text-slate-400 line-through">
+                {formatPrice(originalAmount)}
+              </span>
+
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                Save {formatPrice(discountAmount)}
+              </span>
+
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-baseline gap-1.5">
+
+            <span
+              className={`break-all text-3xl font-extrabold tracking-tight sm:text-4xl ${
+                discountAmount > 0
+                  ? "text-emerald-600"
+                  : "text-slate-900"
+              }`}
+            >
+              {formatPrice(payableAmount)}
+            </span>
+
+            <span className="text-sm text-slate-400">
+              /{" "}
+              {isPendingPlan
+                ? pendingSubscription.validityDays
+                : plan.validityDays}{" "}
+              days
+            </span>
+
+          </div>
+
         </div>
 
-        {/* Validity and Booking Limit */}
+        {/* VALIDITY AND BOOKING LIMIT */}
 
         <div className="mt-5 grid grid-cols-2 gap-3">
+
           <div className="rounded-xl bg-slate-50 p-3">
+
             <CalendarDays
               size={19}
               className="text-indigo-500"
@@ -765,9 +1279,11 @@ function AvailablePlanCard({
             <p className="mt-1 text-sm font-bold text-slate-900">
               {plan.validityDays} Days
             </p>
+
           </div>
 
           <div className="rounded-xl bg-slate-50 p-3">
+
             {isUnlimited ? (
               <InfinityIcon
                 size={20}
@@ -784,28 +1300,35 @@ function AvailablePlanCard({
               Bookings
             </p>
 
-            <p className="mt-1 break-words text-sm font-bold text-slate-900">
+            <p className="mt-1 wrap-break-word text-sm font-bold text-slate-900">
               {isUnlimited
                 ? "Unlimited"
                 : plan.bookingLimit}
             </p>
+
           </div>
+
         </div>
 
-        {/* Features */}
+        {/* FEATURES */}
 
         <div className="mt-6 flex-1 border-t border-slate-100 pt-5">
+
           <h4 className="mb-4 text-sm font-bold text-slate-900">
             What's Included
           </h4>
 
           <div className="space-y-3.5">
+
             <div className="flex items-start gap-3">
+
               <div className="mt-0.5 shrink-0 rounded-full bg-emerald-50 p-1">
+
                 <Check
                   size={13}
                   className="text-emerald-600"
                 />
+
               </div>
 
               <span className="text-sm text-slate-600">
@@ -813,46 +1336,99 @@ function AvailablePlanCard({
                   ? "Unlimited companion bookings"
                   : `${plan.bookingLimit} companion bookings`}
               </span>
+
             </div>
 
-            {features.map(
-              (feature, index) => (
-                <div
-                  key={index}
-                  className="flex items-start gap-3"
-                >
-                  <div className="mt-0.5 shrink-0 rounded-full bg-emerald-50 p-1">
-                    <Check
-                      size={13}
-                      className="text-emerald-600"
-                    />
-                  </div>
+            {features.map((feature, index) => (
+              <div
+                key={index}
+                className="flex items-start gap-3"
+              >
 
-                  <span className="min-w-0 break-words text-sm leading-relaxed text-slate-600">
-                    {feature}
-                  </span>
+                <div className="mt-0.5 shrink-0 rounded-full bg-emerald-50 p-1">
+
+                  <Check
+                    size={13}
+                    className="text-emerald-600"
+                  />
+
                 </div>
-              )
-            )}
+
+                <span className="min-w-0 wrap-break-word text-sm leading-relaxed text-slate-600">
+                  {feature}
+                </span>
+
+              </div>
+            ))}
+
           </div>
+
         </div>
 
-        {/* Buy Button */}
+        {/* COUPON INPUT */}
+
+        {!hasActiveSubscription &&
+          !hasPendingSubscription &&
+          purchaseReady && (
+            <CouponSection
+              plan={plan}
+              appliedCoupon={appliedCoupon}
+              onApply={(data) =>
+                onApplyCoupon(plan.id, data)
+              }
+              onRemove={() =>
+                onRemoveCoupon(plan.id)
+              }
+              onValidationChange={(value) =>
+                onCouponValidationChange(
+                  plan.id,
+                  value
+                )
+              }
+              disabled={paymentBusy}
+            />
+          )}
+
+        {/* PENDING COUPON */}
+
+        {isPendingPlan &&
+          pendingSubscription.couponCode && (
+            <CouponPriceSummary
+              couponCode={
+                pendingSubscription.couponCode
+              }
+              originalAmount={
+                pendingSubscription.price
+              }
+              discountAmount={
+                pendingSubscription.discountAmount
+              }
+              finalAmount={
+                getSubscriptionAmount(
+                  pendingSubscription
+                )
+              }
+              pending
+            />
+          )}
+
+        {/* BUY BUTTON */}
 
         <button
           type="button"
           disabled={disabled}
           onClick={() => onPurchase(plan)}
-          className={`mt-7 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition disabled:cursor-not-allowed ${
+          className={`mt-7 flex w-full flex-wrap items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition disabled:cursor-not-allowed ${
             isCurrentPlan
               ? "bg-emerald-50 text-emerald-700"
               : disabled
                 ? "bg-slate-100 text-slate-400"
                 : plan.isPopular
-                  ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-200 hover:opacity-90"
+                  ? "bg-linear-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-200 hover:opacity-90"
                   : "bg-slate-900 text-white hover:bg-slate-800"
           }`}
         >
+
           {isPurchasing ? (
             <Loader2
               size={18}
@@ -867,16 +1443,27 @@ function AvailablePlanCard({
           )}
 
           {buttonLabel}
+
+          {!disabled && (
+            <span>
+              · {formatPrice(payableAmount)}
+            </span>
+          )}
+
         </button>
 
         {!hasActiveSubscription && (
           <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] text-slate-400">
+
             <ShieldCheck size={14} />
 
             Secure payment via Razorpay
+
           </p>
         )}
+
       </div>
+
     </div>
   );
 }
@@ -893,31 +1480,40 @@ function PendingSubscriptionCard({
 }) {
   return (
     <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5">
+
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+
         <div className="flex min-w-0 items-start gap-3">
+
           <div className="shrink-0 rounded-xl bg-amber-100 p-3 text-amber-600">
             <Clock3 size={23} />
           </div>
 
           <div className="min-w-0">
+
             <h3 className="font-bold text-amber-950">
               Pending Subscription Payment
             </h3>
 
-            <p className="mt-1 break-words text-sm text-amber-800">
+            <p className="mt-1 wrap-break-word text-sm text-amber-800">
+
               {subscription.planName} —{" "}
+
               {formatPrice(
-                subscription.price
+                getSubscriptionAmount(subscription)
               )}
+
             </p>
 
             <p className="mt-2 text-xs leading-relaxed text-amber-700">
-              Complete your pending payment
-              to activate your subscription.
-              If you have already paid, check
-              the payment status before trying again.
+              Complete your pending payment to activate
+              your subscription. If you have already
+              paid, check the payment status before
+              trying again.
             </p>
+
           </div>
+
         </div>
 
         <button
@@ -926,6 +1522,7 @@ function PendingSubscriptionCard({
           onClick={onContinue}
           className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
+
           {isProcessing ? (
             <Loader2
               size={17}
@@ -938,8 +1535,23 @@ function PendingSubscriptionCard({
           {isProcessing
             ? "Processing..."
             : "Continue Payment"}
+
         </button>
+
       </div>
+
+      {subscription.couponCode && (
+        <CouponPriceSummary
+          couponCode={subscription.couponCode}
+          originalAmount={subscription.price}
+          discountAmount={subscription.discountAmount}
+          finalAmount={
+            getSubscriptionAmount(subscription)
+          }
+          pending
+        />
+      )}
+
     </div>
   );
 }
@@ -965,90 +1577,150 @@ function SubscriptionHistoryCard({
     null;
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+
       <div className="flex flex-wrap items-start justify-between gap-3">
+
         <div className="flex min-w-0 items-center gap-3">
+
           <div className="shrink-0 rounded-xl bg-indigo-50 p-3 text-indigo-600">
             <Crown size={22} />
           </div>
 
           <div className="min-w-0">
-            <h3 className="break-words font-bold text-slate-900">
+
+            <h3 className="wrap-break-word font-bold text-slate-900">
               {subscription.planName}
             </h3>
 
             <p className="mt-1 text-xs text-slate-500">
-              {subscription.validityDays} Days
-              Membership
+              {subscription.validityDays} Days Membership
             </p>
+
           </div>
+
         </div>
 
-        <StatusBadge
-          status={subscription.status}
-        />
+        <StatusBadge status={subscription.status} />
+
       </div>
 
       <div className="mt-5 grid grid-cols-2 gap-4">
+
         <div>
+
           <p className="text-xs text-slate-400">
             Plan Amount
           </p>
 
-          <p className="mt-1 font-bold text-slate-900">
-            {formatPrice(
-              subscription.price
-            )}
+          <p className="mt-1 wrap-break-word font-bold text-slate-900">
+            {formatPrice(subscription.price)}
           </p>
+
         </div>
 
         <div>
+
+          <p className="text-xs text-slate-400">
+            Final Amount
+          </p>
+
+          <p className="mt-1 wrap-break-word font-bold text-emerald-600">
+            {formatPrice(
+              getSubscriptionAmount(subscription)
+            )}
+          </p>
+
+        </div>
+
+        <div>
+
           <p className="text-xs text-slate-400">
             Booking Usage
           </p>
 
           <p className="mt-1 text-sm font-bold text-slate-900">
+
             {subscription.usedBookings ?? 0}
+
             {" / "}
+
             {subscription.bookingLimit === null
               ? "Unlimited"
               : subscription.bookingLimit}
+
           </p>
+
         </div>
 
         <div>
+
+          <p className="text-xs text-slate-400">
+            Coupon Savings
+          </p>
+
+          <p className="mt-1 text-sm font-bold text-emerald-600">
+            {formatPrice(
+              subscription.discountAmount || 0
+            )}
+          </p>
+
+        </div>
+
+        <div>
+
           <p className="text-xs text-slate-400">
             Start Date
           </p>
 
           <p className="mt-1 text-sm font-medium text-slate-700">
-            {formatDate(
-              subscription.startsAt
-            )}
+            {formatDate(subscription.startsAt)}
           </p>
+
         </div>
 
         <div>
+
           <p className="text-xs text-slate-400">
             Expiry Date
           </p>
 
           <p className="mt-1 text-sm font-medium text-slate-700">
-            {formatDate(
-              subscription.expiresAt
-            )}
+            {formatDate(subscription.expiresAt)}
           </p>
+
         </div>
+
       </div>
 
-      {/* Payment Information */}
+      {/* COUPON INFORMATION */}
+
+      {subscription.couponCode && (
+        <CouponPriceSummary
+          couponCode={subscription.couponCode}
+          originalAmount={subscription.price}
+          discountAmount={subscription.discountAmount}
+          finalAmount={
+            getSubscriptionAmount(subscription)
+          }
+          pending={
+            subscription.status === "PENDING"
+          }
+        />
+      )}
+
+      {/* PAYMENT INFORMATION */}
 
       <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
+
         <div className="flex items-center justify-between gap-2 text-xs">
+
           <span className="flex items-center gap-1.5 text-slate-500">
+
             <Receipt size={14} />
 
             Payment Status
+
           </span>
 
           <span
@@ -1062,10 +1734,28 @@ function SubscriptionHistoryCard({
           >
             {payment?.status || "—"}
           </span>
+
         </div>
+
+        {payment?.status === "PAID" && (
+          <div className="flex flex-wrap justify-between gap-2 text-xs">
+
+            <span className="text-slate-500">
+              Amount Paid
+            </span>
+
+            <span className="font-bold text-emerald-600">
+              {formatPrice(
+                Number(payment.amount) / 100
+              )}
+            </span>
+
+          </div>
+        )}
 
         {payment?.razorpayPaymentId && (
           <div className="flex flex-wrap justify-between gap-2 text-xs">
+
             <span className="text-slate-500">
               Payment ID
             </span>
@@ -1073,39 +1763,48 @@ function SubscriptionHistoryCard({
             <span className="break-all font-mono text-slate-600">
               {payment.razorpayPaymentId}
             </span>
+
           </div>
         )}
 
         {payment?.paidAt && (
           <div className="flex justify-between gap-2 text-xs">
+
             <span className="text-slate-500">
               Paid On
             </span>
 
             <span className="font-medium text-slate-700">
-              {formatDate(
-                payment.paidAt
-              )}
+              {formatDate(payment.paidAt)}
             </span>
+
           </div>
         )}
+
       </div>
+
     </div>
   );
 }
 
 // ============================================
-// MAIN MY SUBSCRIPTION PAGE
+// MAIN SUBSCRIPTION PAGE
 // ============================================
 
 export default function MySubscriptionPage() {
+
   // ==========================================
-  // STATES
+  // STATES AND REFS
   // ==========================================
 
   const plansSectionRef = useRef(null);
 
   const paymentLockRef = useRef(false);
+
+  const couponValidationRef = useRef(new Set());
+
+  const [validatingCouponIds, setValidatingCouponIds] =
+    useState([]);
 
   const [purchasingPlanId, setPurchasingPlanId] =
     useState(null);
@@ -1121,6 +1820,9 @@ export default function MySubscriptionPage() {
 
   const [historyStatus, setHistoryStatus] =
     useState("ALL");
+
+  const [appliedCoupons, setAppliedCoupons] =
+    useState({});
 
   // ==========================================
   // GET ACTIVE PLANS
@@ -1149,11 +1851,8 @@ export default function MySubscriptionPage() {
   const historyQuery =
     useMySubscriptionHistory({
       page: historyPage,
-
       limit: 6,
-
       sortBy: "createdAt",
-
       sortOrder: "desc",
 
       ...(historyStatus !== "ALL" && {
@@ -1162,19 +1861,15 @@ export default function MySubscriptionPage() {
     });
 
   // ==========================================
-  // CHECK PENDING SUBSCRIPTION
+  // GET PENDING SUBSCRIPTION
   // ==========================================
 
   const pendingSubscriptionQuery =
     useMySubscriptionHistory({
       page: 1,
-
       limit: 1,
-
       status: "PENDING",
-
       sortBy: "createdAt",
-
       sortOrder: "desc",
     });
 
@@ -1189,7 +1884,7 @@ export default function MySubscriptionPage() {
     useVerifySubscriptionPayment();
 
   // ==========================================
-  // QUERY ERRORS
+  // QUERY ERROR TOASTS
   // ==========================================
 
   useQueryErrorToast(
@@ -1253,7 +1948,11 @@ export default function MySubscriptionPage() {
   // DERIVED STATES
   // ==========================================
 
+  const couponValidationBusy =
+    validatingCouponIds.length > 0;
+
   const paymentBusy =
+    Boolean(purchasingPlanId) ||
     purchaseMutation.isPending ||
     verifyPaymentMutation.isPending ||
     isCheckoutOpen;
@@ -1292,7 +1991,80 @@ export default function MySubscriptionPage() {
   ]);
 
   // ==========================================
-  // SCROLL TO AVAILABLE PLANS
+  // CLEAR COUPON PREVIEWS AFTER ORDER CREATION
+  // ==========================================
+
+  useEffect(() => {
+    if (
+      hasActiveSubscription ||
+      pendingSubscription?.id
+    ) {
+      setAppliedCoupons({});
+    }
+  }, [
+    hasActiveSubscription,
+    pendingSubscription?.id,
+  ]);
+
+  // ==========================================
+  // APPLY COUPON
+  // ==========================================
+
+  const handleApplyCoupon = (
+    planId,
+    couponData
+  ) => {
+    if (
+      paymentLockRef.current ||
+      hasActiveSubscription ||
+      pendingSubscription
+    ) {
+      return;
+    }
+
+    setAppliedCoupons((previous) => ({
+      ...previous,
+      [planId]: couponData,
+    }));
+  };
+
+  // ==========================================
+  // REMOVE COUPON
+  // ==========================================
+
+  const handleRemoveCoupon = (planId) => {
+    if (paymentLockRef.current) return;
+
+    setAppliedCoupons((previous) => {
+      const updated = { ...previous };
+
+      delete updated[planId];
+
+      return updated;
+    });
+  };
+
+  // ==========================================
+  // COUPON VALIDATION LOCK
+  // ==========================================
+
+  const handleCouponValidationChange = (
+    planId,
+    isValidating
+  ) => {
+    if (isValidating) {
+      couponValidationRef.current.add(planId);
+    } else {
+      couponValidationRef.current.delete(planId);
+    }
+
+    setValidatingCouponIds(
+      Array.from(couponValidationRef.current)
+    );
+  };
+
+  // ==========================================
+  // SCROLL TO PLANS
   // ==========================================
 
   const scrollToPlans = () => {
@@ -1318,30 +2090,29 @@ export default function MySubscriptionPage() {
   // REFRESH SUBSCRIPTION DATA
   // ==========================================
 
-  const refreshSubscriptionData =
-    async () => {
-      await Promise.all([
-        plansQuery.refetch({
-          throwOnError: true,
-        }),
+  const refreshSubscriptionData = async () => {
+    await Promise.all([
+      plansQuery.refetch({
+        throwOnError: true,
+      }),
 
-        mySubscriptionQuery.refetch({
-          throwOnError: true,
-        }),
+      mySubscriptionQuery.refetch({
+        throwOnError: true,
+      }),
 
-        bookingPermissionQuery.refetch({
-          throwOnError: true,
-        }),
+      bookingPermissionQuery.refetch({
+        throwOnError: true,
+      }),
 
-        historyQuery.refetch({
-          throwOnError: true,
-        }),
+      historyQuery.refetch({
+        throwOnError: true,
+      }),
 
-        pendingSubscriptionQuery.refetch({
-          throwOnError: true,
-        }),
-      ]);
-    };
+      pendingSubscriptionQuery.refetch({
+        throwOnError: true,
+      }),
+    ]);
+  };
 
   // ==========================================
   // MANUAL REFRESH
@@ -1368,7 +2139,7 @@ export default function MySubscriptionPage() {
   };
 
   // ==========================================
-  // VERIFY SUBSCRIPTION PAYMENT
+  // VERIFY PAYMENT
   // ==========================================
 
   const verifyPayment = async (payload) => {
@@ -1382,7 +2153,16 @@ export default function MySubscriptionPage() {
           payload
         );
 
+      if (response?.success !== true) {
+        throw new Error(
+          response?.message ||
+          "Payment verification failed"
+        );
+      }
+
       setVerificationPayload(null);
+
+      setAppliedCoupons({});
 
       toast.success(
         response.message ||
@@ -1390,14 +2170,10 @@ export default function MySubscriptionPage() {
         { id: toastId }
       );
 
-      // Scroll to current subscription
-
       window.scrollTo({
         top: 0,
         behavior: "smooth",
       });
-
-      // Refresh UI after successful verification
 
       void refreshSubscriptionData().catch(
         () => {
@@ -1410,7 +2186,8 @@ export default function MySubscriptionPage() {
       return true;
 
     } catch (error) {
-      // Keep payment details for retry.
+
+      // Keep verification details for retry.
       // Do not create another payment order.
 
       setVerificationPayload(payload);
@@ -1434,33 +2211,40 @@ export default function MySubscriptionPage() {
   // RETRY PAYMENT VERIFICATION
   // ==========================================
 
-  const handleRetryVerification =
-    async () => {
-      if (
-        !verificationPayload ||
-        paymentLockRef.current
-      ) {
-        return;
-      }
+  const handleRetryVerification = async () => {
+    if (
+      !verificationPayload ||
+      paymentLockRef.current
+    ) {
+      return;
+    }
 
-      paymentLockRef.current = true;
+    paymentLockRef.current = true;
 
-      await verifyPayment(
-        verificationPayload
-      );
-    };
+    await verifyPayment(
+      verificationPayload
+    );
+  };
 
   // ==========================================
-  // PURCHASE SUBSCRIPTION
+  // PURCHASE SUBSCRIPTION WITH COUPON
   // ==========================================
 
-  const handlePurchasePlan = async (
-    plan
-  ) => {
+  const handlePurchasePlan = async (plan) => {
     if (
       paymentLockRef.current ||
       paymentBusy
     ) {
+      return;
+    }
+
+    if (
+      couponValidationRef.current.size > 0
+    ) {
+      toast.error(
+        "Please wait until coupon validation is complete"
+      );
+
       return;
     }
 
@@ -1505,7 +2289,11 @@ export default function MySubscriptionPage() {
 
     let checkoutOpened = false;
 
+    const selectedCoupon =
+      appliedCoupons[plan.id];
+
     try {
+
       // ======================================
       // LOAD RAZORPAY SCRIPT
       // ======================================
@@ -1520,19 +2308,51 @@ export default function MySubscriptionPage() {
       }
 
       // ======================================
+      // PURCHASE PAYLOAD
+      // ======================================
+
+      const purchasePayload = {
+        planId: plan.id,
+      };
+
+      // A new subscription can include a coupon.
+      // Existing pending orders use saved pricing.
+
+      if (
+        !pendingSubscription &&
+        selectedCoupon?.coupon?.code
+      ) {
+        purchasePayload.couponCode =
+          selectedCoupon.coupon.code;
+      }
+
+      // ======================================
       // CREATE PAYMENT ORDER
       // ======================================
 
       const response =
-        await purchaseMutation.mutateAsync({
-          planId: plan.id,
-        });
+        await purchaseMutation.mutateAsync(
+          purchasePayload
+        );
+
+      if (response?.success !== true) {
+        throw new Error(
+          response?.message ||
+          "Unable to create payment order"
+        );
+      }
 
       const payment =
         response?.data?.payment;
 
       const subscription =
         response?.data?.subscription;
+
+      const pricing =
+        response?.data?.pricing;
+
+      const coupon =
+        response?.data?.coupon;
 
       const subscriptionId =
         payment?.subscriptionId ||
@@ -1543,11 +2363,100 @@ export default function MySubscriptionPage() {
         !payment?.razorpayOrderId ||
         !Number.isInteger(payment.amount) ||
         payment.amount <= 0 ||
-        !payment?.currency ||
+        payment.currency !== "INR" ||
         !subscriptionId
       ) {
         throw new Error(
           "Invalid payment order received from server"
+        );
+      }
+
+      // ======================================
+      // CHECK BACKEND PAYMENT AMOUNT
+      // ======================================
+
+      const finalAmount = Number(
+        pricing?.finalAmount ??
+        subscription?.finalAmount ??
+        subscription?.price
+      );
+
+      if (
+        !Number.isFinite(finalAmount) ||
+        Math.round(finalAmount * 100) !==
+          payment.amount
+      ) {
+        throw new Error(
+          "Payment amount mismatch. Please contact support."
+        );
+      }
+
+      // Never silently open checkout if the
+      // requested coupon was not applied.
+
+      if (
+        purchasePayload.couponCode &&
+        subscription?.couponCode !==
+          purchasePayload.couponCode
+      ) {
+        throw new Error(
+          "Coupon could not be applied to this order. Please check your pending payment."
+        );
+      }
+
+      // ======================================
+      // CONFIRM CHANGED CHECKOUT PRICE
+      // ======================================
+
+      const expectedAmount =
+        pendingSubscription
+          ? Number(
+              getSubscriptionAmount(
+                pendingSubscription
+              )
+            )
+          : Number(
+              selectedCoupon?.pricing?.finalAmount ??
+              plan.price
+            );
+
+      if (
+        Number.isFinite(expectedAmount) &&
+        Math.round(expectedAmount * 100) !==
+          payment.amount
+      ) {
+        const confirmed = window.confirm(
+          `Your checkout amount has changed from ${formatPrice(
+            expectedAmount
+          )} to ${formatPrice(
+            finalAmount
+          )}. Continue with the updated amount?`
+        );
+
+        if (!confirmed) {
+          toast(
+            "Payment order saved. Review your pending payment."
+          );
+
+          await Promise.allSettled([
+            pendingSubscriptionQuery.refetch(),
+            historyQuery.refetch(),
+          ]);
+
+          return;
+        }
+      }
+
+      setAppliedCoupons({});
+
+      if (coupon?.code) {
+        toast.success(
+          `${coupon.code} applied. Pay ${formatPrice(
+            finalAmount
+          )}`,
+          {
+            id: "coupon-checkout-success",
+          }
         );
       }
 
@@ -1560,8 +2469,7 @@ export default function MySubscriptionPage() {
       const options = {
         key: payment.keyId,
 
-        // Backend already sends amount in paise.
-        // Do not multiply by 100 again.
+        // Backend amount is already in paise.
 
         amount: payment.amount,
 
@@ -1572,9 +2480,10 @@ export default function MySubscriptionPage() {
 
         name: "Buddy",
 
-        description:
-          payment.description ||
-          `${plan.name} Subscription`,
+        description: coupon?.code
+          ? `${plan.name} Subscription · ${coupon.code}`
+          : payment.description ||
+            `${plan.name} Subscription`,
 
         prefill: {
           name:
@@ -1634,12 +2543,12 @@ export default function MySubscriptionPage() {
         modal: {
           confirm_close: true,
 
-          ondismiss: () => {
+          ondismiss: async () => {
             if (paymentSucceeded) {
               return;
             }
 
-            resetPaymentState();
+            setIsCheckoutOpen(false);
 
             toast(
               "Payment window closed. You can continue your pending payment.",
@@ -1648,8 +2557,14 @@ export default function MySubscriptionPage() {
               }
             );
 
-            void pendingSubscriptionQuery.refetch();
-            void historyQuery.refetch();
+            try {
+              await Promise.allSettled([
+                pendingSubscriptionQuery.refetch(),
+                historyQuery.refetch(),
+              ]);
+            } finally {
+              resetPaymentState();
+            }
           },
         },
 
@@ -1681,8 +2596,8 @@ export default function MySubscriptionPage() {
             id: "razorpay-payment-failed",
           });
 
-          // Keep the payment lock while
-          // Razorpay Checkout is still open.
+          // Keep payment lock while checkout
+          // is still open.
         }
       );
 
@@ -1697,6 +2612,7 @@ export default function MySubscriptionPage() {
       checkoutOpened = true;
 
     } catch (error) {
+
       toast.error(
         getErrorMessage(
           error,
@@ -1704,8 +2620,10 @@ export default function MySubscriptionPage() {
         )
       );
 
-      void pendingSubscriptionQuery.refetch();
-      void historyQuery.refetch();
+      await Promise.allSettled([
+        pendingSubscriptionQuery.refetch(),
+        historyQuery.refetch(),
+      ]);
 
     } finally {
       if (!checkoutOpened) {
@@ -1718,19 +2636,17 @@ export default function MySubscriptionPage() {
   // CONTINUE PENDING PAYMENT
   // ==========================================
 
-  const handleContinuePayment =
-    async () => {
-      if (!pendingSubscription) {
-        return;
-      }
+  const handleContinuePayment = async () => {
+    if (!pendingSubscription) {
+      return;
+    }
 
-      await handlePurchasePlan({
-        id: pendingSubscription.planId,
-
-        name:
-          pendingSubscription.planName,
-      });
-    };
+    await handlePurchasePlan({
+      id: pendingSubscription.planId,
+      name: pendingSubscription.planName,
+      price: pendingSubscription.price,
+    });
+  };
 
   // ==========================================
   // RENDER
@@ -1738,6 +2654,7 @@ export default function MySubscriptionPage() {
 
   return (
     <div className="min-h-screen bg-[#f8fafc] px-3 pb-28 pt-4 text-slate-900 sm:px-6 sm:pt-6 lg:px-8 lg:pb-10">
+
       <div className="mx-auto max-w-7xl space-y-7 sm:space-y-9">
 
         {/* ==================================
@@ -1745,15 +2662,20 @@ export default function MySubscriptionPage() {
         ================================== */}
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+
           <div className="flex items-center gap-3 sm:gap-4">
+
             <div className="shrink-0 rounded-2xl bg-indigo-100 p-3.5 text-indigo-600">
+
               <Crown
                 size={28}
                 strokeWidth={2}
               />
+
             </div>
 
             <div>
+
               <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
                 My Subscription
               </h1>
@@ -1761,17 +2683,22 @@ export default function MySubscriptionPage() {
               <p className="mt-1 text-xs text-slate-500 sm:text-sm">
                 Manage your membership and benefits
               </p>
+
             </div>
+
           </div>
 
           <button
             type="button"
             disabled={
-              isRefreshing || paymentBusy
+              isRefreshing ||
+              paymentBusy ||
+              couponValidationBusy
             }
             onClick={handleRefresh}
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-50 sm:w-auto"
           >
+
             <RefreshCw
               size={17}
               className={
@@ -1782,7 +2709,9 @@ export default function MySubscriptionPage() {
             />
 
             Refresh
+
           </button>
+
         </div>
 
         {/* ==================================
@@ -1791,23 +2720,25 @@ export default function MySubscriptionPage() {
 
         {verificationPayload && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5">
+
             <div className="flex items-start gap-3">
+
               <AlertCircle
                 size={23}
                 className="shrink-0 text-amber-600"
               />
 
               <div className="min-w-0 flex-1">
+
                 <h3 className="font-bold text-amber-950">
                   Payment Verification Pending
                 </h3>
 
                 <p className="mt-2 text-sm leading-relaxed text-amber-800">
                   Your payment response has been
-                  received, but verification is
-                  not complete. Please retry
-                  verification instead of paying
-                  again.
+                  received, but verification is not
+                  complete. Please retry verification
+                  instead of paying again.
                 </p>
 
                 <button
@@ -1820,6 +2751,7 @@ export default function MySubscriptionPage() {
                   }
                   className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-amber-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50"
                 >
+
                   {verifyPaymentMutation.isPending ? (
                     <Loader2
                       size={17}
@@ -1830,18 +2762,24 @@ export default function MySubscriptionPage() {
                   )}
 
                   Retry Verification
+
                 </button>
+
               </div>
+
             </div>
+
           </div>
         )}
 
         {/* ==================================
-            CURRENT SUBSCRIPTION
+            CURRENT MEMBERSHIP
         ================================== */}
 
         <section className="space-y-4">
+
           <div className="flex items-center gap-2">
+
             <ShieldCheck
               size={20}
               className="text-indigo-600"
@@ -1850,6 +2788,7 @@ export default function MySubscriptionPage() {
             <h2 className="text-base font-bold text-slate-900 sm:text-lg">
               Current Membership
             </h2>
+
           </div>
 
           {mySubscriptionQuery.isLoading ? (
@@ -1866,18 +2805,15 @@ export default function MySubscriptionPage() {
           ) : hasActiveSubscription &&
             activeSubscription ? (
             <ActiveSubscriptionCard
-              subscription={
-                activeSubscription
-              }
-              permission={
-                bookingPermission
-              }
+              subscription={activeSubscription}
+              permission={bookingPermission}
             />
           ) : (
             <NoSubscriptionCard
               onExplorePlans={scrollToPlans}
             />
           )}
+
         </section>
 
         {/* ==================================
@@ -1896,6 +2832,7 @@ export default function MySubscriptionPage() {
               }
               disabled={
                 paymentBusy ||
+                couponValidationBusy ||
                 !purchaseReady
               }
               isProcessing={
@@ -1913,13 +2850,17 @@ export default function MySubscriptionPage() {
           ref={plansSectionRef}
           className="scroll-mt-24 space-y-5"
         >
-          {/* Section Header */}
+
+          {/* SECTION HEADER */}
 
           <div className="text-center sm:text-left">
+
             <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-600">
+
               <Sparkles size={14} />
 
               Membership Plans
+
             </div>
 
             <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
@@ -1927,21 +2868,54 @@ export default function MySubscriptionPage() {
             </h2>
 
             <p className="mt-2 text-sm leading-relaxed text-slate-500">
-              Explore our available membership
-              plans and unlock companion bookings.
+              Explore our available membership plans
+              and unlock companion bookings.
             </p>
+
           </div>
 
-          {/* Active Subscription Notice */}
+          {/* COUPON NOTICE */}
+
+          {!hasActiveSubscription &&
+            !pendingSubscription &&
+            purchaseReady && (
+              <div className="flex items-start gap-3 rounded-2xl border border-indigo-100 bg-linear-to-r from-indigo-50 to-violet-50 p-4 sm:items-center">
+
+                <div className="shrink-0 rounded-xl bg-white p-3 text-indigo-600 shadow-sm">
+
+                  <TicketPercent size={23} />
+
+                </div>
+
+                <div className="min-w-0">
+
+                  <h3 className="text-sm font-bold text-indigo-950">
+                    Save More With Coupons
+                  </h3>
+
+                  <p className="mt-1 text-xs leading-relaxed text-indigo-700 sm:text-sm">
+                    Have a promo code? Apply it to your
+                    preferred membership plan before
+                    making payment.
+                  </p>
+
+                </div>
+
+              </div>
+            )}
+
+          {/* ACTIVE SUBSCRIPTION NOTICE */}
 
           {hasActiveSubscription && (
             <div className="flex items-start gap-3 rounded-2xl border border-indigo-100 bg-indigo-50 p-4">
+
               <AlertCircle
                 size={20}
                 className="mt-0.5 shrink-0 text-indigo-600"
               />
 
               <div>
+
                 <p className="text-sm font-bold text-indigo-950">
                   You already have an active membership
                 </p>
@@ -1952,11 +2926,13 @@ export default function MySubscriptionPage() {
                   after your current membership expires
                   or is cancelled.
                 </p>
+
               </div>
+
             </div>
           )}
 
-          {/* Pending Query Error */}
+          {/* PENDING QUERY ERROR */}
 
           {pendingSubscriptionQuery.isError && (
             <ErrorState
@@ -1969,7 +2945,7 @@ export default function MySubscriptionPage() {
             />
           )}
 
-          {/* Plans Loading / Error / Data */}
+          {/* PLANS DATA */}
 
           {plansQuery.isLoading ? (
             <LoadingState
@@ -1983,7 +2959,8 @@ export default function MySubscriptionPage() {
               }
             />
           ) : plans.length === 0 ? (
-            <div className="flex min-h-[230px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
+            <div className="flex min-h-57.5 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
+
               <Package
                 size={38}
                 className="text-slate-300"
@@ -1996,9 +2973,11 @@ export default function MySubscriptionPage() {
               <p className="mt-2 text-sm text-slate-500">
                 Please check again later.
               </p>
+
             </div>
           ) : (
             <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 xl:grid-cols-3">
+
               {plans.map((plan) => (
                 <AvailablePlanCard
                   key={plan.id}
@@ -2021,10 +3000,30 @@ export default function MySubscriptionPage() {
                   purchaseReady={
                     purchaseReady
                   }
+                  appliedCoupon={
+                    !hasActiveSubscription &&
+                    !pendingSubscription
+                      ? appliedCoupons[plan.id] || null
+                      : null
+                  }
+                  onApplyCoupon={
+                    handleApplyCoupon
+                  }
+                  onRemoveCoupon={
+                    handleRemoveCoupon
+                  }
+                  onCouponValidationChange={
+                    handleCouponValidationChange
+                  }
+                  couponValidationBusy={
+                    couponValidationBusy
+                  }
                 />
               ))}
+
             </div>
           )}
+
         </section>
 
         {/* ==================================
@@ -2032,30 +3031,23 @@ export default function MySubscriptionPage() {
         ================================== */}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+
           {[
             {
               icon: ShieldCheck,
-
               title: "Secure Payments",
-
               description:
                 "Payments processed securely through Razorpay.",
             },
-
             {
               icon: CheckCircle2,
-
               title: "Verified Activation",
-
               description:
                 "Membership activates after successful payment verification.",
             },
-
             {
               icon: CreditCard,
-
               title: "One-Time Payment",
-
               description:
                 "No automatic recurring subscription charges.",
             },
@@ -2067,11 +3059,15 @@ export default function MySubscriptionPage() {
                 key={item.title}
                 className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4"
               >
+
                 <div className="shrink-0 rounded-xl bg-indigo-50 p-2.5 text-indigo-600">
+
                   <Icon size={22} />
+
                 </div>
 
                 <div>
+
                   <h3 className="text-sm font-bold text-slate-900">
                     {item.title}
                   </h3>
@@ -2079,10 +3075,13 @@ export default function MySubscriptionPage() {
                   <p className="mt-1 text-xs leading-relaxed text-slate-500">
                     {item.description}
                   </p>
+
                 </div>
+
               </div>
             );
           })}
+
         </div>
 
         {/* ==================================
@@ -2090,13 +3089,19 @@ export default function MySubscriptionPage() {
         ================================== */}
 
         <section className="space-y-5">
+
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+
             <div className="flex items-center gap-3">
+
               <div className="rounded-xl bg-indigo-50 p-3 text-indigo-600">
+
                 <History size={23} />
+
               </div>
 
               <div>
+
                 <h2 className="text-lg font-extrabold text-slate-900 sm:text-xl">
                   Subscription History
                 </h2>
@@ -2105,10 +3110,12 @@ export default function MySubscriptionPage() {
                   View your previous memberships
                   and payments
                 </p>
+
               </div>
+
             </div>
 
-            {/* History Filter */}
+            {/* HISTORY FILTER */}
 
             <select
               aria-label="Filter subscription history"
@@ -2122,6 +3129,7 @@ export default function MySubscriptionPage() {
               }}
               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 outline-none focus:border-indigo-500 sm:w-auto"
             >
+
               <option value="ALL">
                 All Subscriptions
               </option>
@@ -2141,10 +3149,12 @@ export default function MySubscriptionPage() {
               <option value="CANCELLED">
                 Cancelled
               </option>
+
             </select>
+
           </div>
 
-          {/* History Data */}
+          {/* HISTORY DATA */}
 
           {historyQuery.isLoading ? (
             <LoadingState
@@ -2158,7 +3168,8 @@ export default function MySubscriptionPage() {
               }
             />
           ) : subscriptions.length === 0 ? (
-            <div className="flex min-h-[220px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
+            <div className="flex min-h-55 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
+
               <History
                 size={38}
                 className="text-slate-300"
@@ -2172,29 +3183,32 @@ export default function MySubscriptionPage() {
                 Your subscription records will
                 appear here.
               </p>
+
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+
               {subscriptions.map(
                 (subscription) => (
                   <SubscriptionHistoryCard
                     key={subscription.id}
-                    subscription={
-                      subscription
-                    }
+                    subscription={subscription}
                   />
                 )
               )}
+
             </div>
           )}
 
-          {/* Pagination */}
+          {/* PAGINATION */}
 
           {!historyQuery.isLoading &&
             !historyQuery.isError &&
             totalPages > 1 && (
               <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row">
+
                 <p className="text-sm text-slate-500">
+
                   Page{" "}
 
                   <span className="font-bold text-slate-900">
@@ -2202,9 +3216,11 @@ export default function MySubscriptionPage() {
                   </span>
 
                   {" "}of {totalPages}
+
                 </p>
 
                 <div className="flex items-center gap-2">
+
                   <button
                     type="button"
                     disabled={
@@ -2222,9 +3238,11 @@ export default function MySubscriptionPage() {
                     }
                     className="flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
+
                     <ChevronLeft size={17} />
 
                     Previous
+
                   </button>
 
                   <span className="flex h-10 min-w-10 items-center justify-center rounded-xl bg-indigo-600 px-2 text-sm font-bold text-white">
@@ -2248,13 +3266,18 @@ export default function MySubscriptionPage() {
                     }
                     className="flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
+
                     Next
 
                     <ChevronRight size={17} />
+
                   </button>
+
                 </div>
+
               </div>
             )}
+
         </section>
 
         {/* ==================================
@@ -2262,6 +3285,7 @@ export default function MySubscriptionPage() {
         ================================== */}
 
         <div className="flex items-start justify-center gap-2 px-3 py-4 text-center text-xs leading-relaxed text-slate-400">
+
           <ShieldCheck
             size={16}
             className="mt-0.5 shrink-0"
@@ -2273,9 +3297,11 @@ export default function MySubscriptionPage() {
             Companion booking charges are separate
             from membership charges.
           </p>
+
         </div>
 
       </div>
+
     </div>
   );
 }

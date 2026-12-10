@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import BuddyHeader from "@/components/buddy/BuddyHeader";
 import BuddyFooter from "@/components/buddy/BuddyFooter";
 import BuddyBottomNav from "@/components/buddy/BuddyBottomNav";
+import BuddyLoader from "@/components/buddy/BuddyLoader";
 
 import { useCurrentUser } from "@/hooks/useAuth";
 
@@ -32,22 +33,29 @@ export default function BuddyLayout({ children }) {
     }
   }, [isLoading, user, router]);
 
+  // ==========================================
+  // CUSTOM BUDDY LOADER
+  // ==========================================
+
   if (isLoading || user?.role === "SUPER_ADMIN") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
-
-          <p className="text-sm font-medium text-slate-500">
-            Loading Buddy...
-          </p>
-        </div>
-      </div>
+      <BuddyLoader
+        message={
+          user?.role === "SUPER_ADMIN"
+            ? "Redirecting to dashboard..."
+            : "Loading your experience..."
+        }
+      />
     );
   }
 
+  // ==========================================
+  // BUDDY LAYOUT
+  // ==========================================
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
+
       <BuddyHeader />
 
       <main className="w-full flex-1 pb-20 md:pb-0">
@@ -57,6 +65,7 @@ export default function BuddyLayout({ children }) {
       <BuddyFooter />
 
       <BuddyBottomNav />
+
     </div>
   );
 }

@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -78,7 +79,7 @@ const buildQueryString = (params = {}) => {
 // CUSTOMER SUBSCRIPTION APIs
 // ============================================
 
-// Purchase subscription
+// Purchase subscription with optional coupon
 
 const purchaseSubscription = async (payload) => {
   const { data } = await apiClient.post(
@@ -188,6 +189,12 @@ const invalidateSubscriptionQueries = async (
 
     queryClient.invalidateQueries({
       queryKey: ["plans"],
+    }),
+
+    // Refresh coupon data and usage history
+
+    queryClient.invalidateQueries({
+      queryKey: ["coupons"],
     }),
   ]);
 };

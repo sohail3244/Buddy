@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { couponCodeSchema } from "./coupon.validation.js";
 
 // ============================================
 // PURCHASE SUBSCRIPTION
@@ -7,6 +8,8 @@ import { z } from "zod";
 export const purchaseSubscriptionSchema = z
   .object({
     planId: z.string().uuid("Invalid plan ID"),
+
+    couponCode: couponCodeSchema.optional(),
   })
   .strict();
 

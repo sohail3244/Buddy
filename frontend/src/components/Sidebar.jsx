@@ -55,6 +55,11 @@ const navigation = [
         icon: Heart,
       },
       {
+        name: "Coupons",
+        href: "/dashboard/coupons",
+        icon: Heart,
+      },
+      {
         name: "Registration Payments",
         href: "/dashboard/registration-payments",
         icon: Heart,

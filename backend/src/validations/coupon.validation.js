@@ -2,26 +2,22 @@ import { z } from "zod";
 
 // ==================== COMMON SCHEMAS ====================
 
-const couponCodeSchema = z
+export const couponCodeSchema = z
   .string()
   .trim()
   .min(3, "Coupon code must contain at least 3 characters")
   .max(50, "Coupon code cannot exceed 50 characters")
   .regex(
     /^[a-zA-Z0-9_-]+$/,
-    "Coupon code can only contain letters, numbers, hyphens and underscores"
+    "Coupon code can only contain letters, numbers, hyphens and underscores",
   )
   .transform((value) => value.toUpperCase());
 
-const moneySchema = z
-  .number()
-  .min(0)
-  .max(99999999.99)
-  .multipleOf(0.01);
+const moneySchema = z.number().min(0).max(99999999.99).multipleOf(0.01);
 
 const positiveMoneySchema = moneySchema.refine(
   (value) => value > 0,
-  "Amount must be greater than zero"
+  "Amount must be greater than zero",
 );
 
 const dateSchema = z
@@ -29,23 +25,16 @@ const dateSchema = z
   .datetime({ offset: true })
   .transform((value) => new Date(value));
 
-const discountTypeSchema = z.enum([
-  "PERCENTAGE",
-  "FIXED",
-]);
+const discountTypeSchema = z.enum(["PERCENTAGE", "FIXED"]);
 
-const usageStatusSchema = z.enum([
-  "RESERVED",
-  "REDEEMED",
-  "RELEASED",
-]);
+const usageStatusSchema = z.enum(["RESERVED", "REDEEMED", "RELEASED"]);
 
 const planIdsSchema = z
   .array(z.string().uuid("Invalid plan ID"))
   .max(100, "Maximum 100 plans can be selected")
   .refine(
     (ids) => new Set(ids).size === ids.length,
-    "Duplicate plan IDs are not allowed"
+    "Duplicate plan IDs are not allowed",
   );
 
 // ==================== BASE COUPON SCHEMA ====================
@@ -71,9 +60,7 @@ const baseCouponSchema = z
 
     discountValue: positiveMoneySchema,
 
-    maxDiscountAmount: positiveMoneySchema
-      .nullable()
-      .optional(),
+    maxDiscountAmount: positiveMoneySchema.nullable().optional(),
 
     minPurchaseAmount: moneySchema.optional(),
 
@@ -100,9 +87,7 @@ const baseCouponSchema = z
 
     startsAt: dateSchema.optional(),
 
-    expiresAt: dateSchema
-      .nullable()
-      .optional(),
+    expiresAt: dateSchema.nullable().optional(),
 
     isActive: z.boolean().optional(),
   })
@@ -127,11 +112,7 @@ const validateCouponRules = (data, ctx) => {
 
   // Start and expiry date validation
 
-  if (
-    data.startsAt &&
-    data.expiresAt &&
-    data.expiresAt <= data.startsAt
-  ) {
+  if (data.startsAt && data.expiresAt && data.expiresAt <= data.startsAt) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["expiresAt"],
@@ -150,8 +131,7 @@ const validateCouponRules = (data, ctx) => {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["maxUsesPerUser"],
-      message:
-        "Per-user usage cannot exceed total coupon usage limit",
+      message: "Per-user usage cannot exceed total coupon usage limit",
     });
   }
 
@@ -165,8 +145,7 @@ const validateCouponRules = (data, ctx) => {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["maxUsesPerUser"],
-      message:
-        "First purchase coupons must have a per-user usage limit of 1",
+      message: "First purchase coupons must have a per-user usage limit of 1",
     });
   }
 
@@ -186,10 +165,7 @@ const validateCouponRules = (data, ctx) => {
 
   // All plans validation
 
-  if (
-    data.applicableToAllPlans === true &&
-    data.planIds?.length > 0
-  ) {
+  if (data.applicableToAllPlans === true && data.planIds?.length > 0) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["planIds"],
@@ -205,24 +181,11 @@ export const createCouponSchema = baseCouponSchema
   .extend({
     minPurchaseAmount: moneySchema.default(0),
 
-    maxDiscountAmount: positiveMoneySchema
-      .nullable()
-      .default(null),
+    maxDiscountAmount: positiveMoneySchema.nullable().default(null),
 
-    maxUses: z
-      .number()
-      .int()
-      .min(1)
-      .max(2147483647)
-      .nullable()
-      .default(null),
+    maxUses: z.number().int().min(1).max(2147483647).nullable().default(null),
 
-    maxUsesPerUser: z
-      .number()
-      .int()
-      .min(1)
-      .max(2147483647)
-      .default(1),
+    maxUsesPerUser: z.number().int().min(1).max(2147483647).default(1),
 
     firstPurchaseOnly: z.boolean().default(false),
 
@@ -230,23 +193,16 @@ export const createCouponSchema = baseCouponSchema
 
     planIds: planIdsSchema.default([]),
 
-    startsAt: dateSchema.default(
-      () => new Date().toISOString()
-    ),
+    startsAt: dateSchema.optional().transform((value) => value ?? new Date()),
 
-    expiresAt: dateSchema
-      .nullable()
-      .default(null),
+    expiresAt: dateSchema.nullable().default(null),
 
     isActive: z.boolean().default(true),
   })
   .superRefine((data, ctx) => {
     validateCouponRules(data, ctx);
 
-    if (
-      data.expiresAt &&
-      data.expiresAt <= new Date()
-    ) {
+    if (data.expiresAt && data.expiresAt <= new Date()) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["expiresAt"],
@@ -288,40 +244,17 @@ export const couponIdParamSchema = z.object({
 
 export const adminCouponQuerySchema = z
   .object({
-    page: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .default(1),
+    page: z.coerce.number().int().min(1).default(1),
 
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(100)
-      .default(10),
+    limit: z.coerce.number().int().min(1).max(100).default(10),
 
-    search: z
-      .string()
-      .trim()
-      .max(150)
-      .optional(),
+    search: z.string().trim().max(150).optional(),
 
-    status: z
-      .enum([
-        "ACTIVE",
-        "INACTIVE",
-        "EXPIRED",
-        "UPCOMING",
-      ])
-      .optional(),
+    status: z.enum(["ACTIVE", "INACTIVE", "EXPIRED", "UPCOMING"]).optional(),
 
     discountType: discountTypeSchema.optional(),
 
-    planId: z
-      .string()
-      .uuid("Invalid plan ID")
-      .optional(),
+    planId: z.string().uuid("Invalid plan ID").optional(),
 
     sortBy: z
       .enum([
@@ -335,9 +268,7 @@ export const adminCouponQuerySchema = z
       ])
       .default("createdAt"),
 
-    sortOrder: z
-      .enum(["asc", "desc"])
-      .default("desc"),
+    sortOrder: z.enum(["asc", "desc"]).default("desc"),
   })
   .strict();
 
@@ -345,36 +276,17 @@ export const adminCouponQuerySchema = z
 
 export const couponUsageQuerySchema = z
   .object({
-    page: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .default(1),
+    page: z.coerce.number().int().min(1).default(1),
 
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(100)
-      .default(10),
+    limit: z.coerce.number().int().min(1).max(100).default(10),
 
     status: usageStatusSchema.optional(),
 
-    userId: z
-      .string()
-      .uuid("Invalid user ID")
-      .optional(),
+    userId: z.string().uuid("Invalid user ID").optional(),
 
-    subscriptionId: z
-      .string()
-      .uuid("Invalid subscription ID")
-      .optional(),
+    subscriptionId: z.string().uuid("Invalid subscription ID").optional(),
 
-    search: z
-      .string()
-      .trim()
-      .max(150)
-      .optional(),
+    search: z.string().trim().max(150).optional(),
 
     sortBy: z
       .enum([
@@ -387,9 +299,7 @@ export const couponUsageQuerySchema = z
       ])
       .default("createdAt"),
 
-    sortOrder: z
-      .enum(["asc", "desc"])
-      .default("desc"),
+    sortOrder: z.enum(["asc", "desc"]).default("desc"),
   })
   .strict();
 
@@ -397,9 +307,7 @@ export const couponUsageQuerySchema = z
 
 export const validateCouponSchema = z
   .object({
-    planId: z
-      .string()
-      .uuid("Invalid subscription plan ID"),
+    planId: z.string().uuid("Invalid subscription plan ID"),
 
     couponCode: couponCodeSchema,
   })

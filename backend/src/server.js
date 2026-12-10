@@ -14,9 +14,21 @@ import {
   startCallMonitor,
 } from "./sockets/call.socket.js";
 
+import {
+  completeExpiredMeetups,
+} from "./services/booking.service.js";
+
+// ============================================
+// SERVER CONFIGURATION
+// ============================================
+
 const PORT = process.env.PORT || 5000;
 
 const server = http.createServer(app);
+
+// ============================================
+// ALLOWED ORIGINS
+// ============================================
 
 const allowedOrigins = (
   process.env.FRONTEND_URL ||
@@ -24,6 +36,10 @@ const allowedOrigins = (
 )
   .split(",")
   .map((origin) => origin.trim());
+
+// ============================================
+// SOCKET.IO CONFIGURATION
+// ============================================
 
 const io = new Server(server, {
   cors: {
@@ -45,13 +61,22 @@ const io = new Server(server, {
   maxHttpBufferSize: 256 * 1024,
 });
 
-// Attach Socket.IO to Express
+// ============================================
+// ATTACH SOCKET.IO TO EXPRESS
+// ============================================
+
 app.set("io", io);
 
-// Socket authentication
+// ============================================
+// SOCKET AUTHENTICATION
+// ============================================
+
 io.use(socketAuthMiddleware);
 
-// Socket connection
+// ============================================
+// SOCKET CONNECTION
+// ============================================
+
 io.on("connection", (socket) => {
   console.log(
     `Socket connected: ${socket.id}`
@@ -60,6 +85,8 @@ io.on("connection", (socket) => {
   console.log(
     `Authenticated user: ${socket.data.user.id}`
   );
+
+  // Register existing calling events
 
   registerCallSocket(io, socket);
 
@@ -70,13 +97,94 @@ io.on("connection", (socket) => {
   });
 });
 
-// Start call monitor
+// ============================================
+// START CALL MONITOR
+// ============================================
+
 const stopCallMonitor = startCallMonitor(io);
 
-server.on("close", stopCallMonitor);
+// ============================================
+// AUTOMATIC MEETUP COMPLETION MONITOR
+// ============================================
+
+let meetupMonitorRunning = false;
+
+const runMeetupMonitor = async () => {
+  // Prevent overlapping database requests
+
+  if (meetupMonitorRunning) {
+    return;
+  }
+
+  meetupMonitorRunning = true;
+
+  try {
+    const result =
+      await completeExpiredMeetups();
+
+    if (result.completedCount > 0) {
+      console.log(
+        `Automatically completed ${result.completedCount} meetup(s)`
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Meetup Monitor Error:",
+      error.message
+    );
+  } finally {
+    meetupMonitorRunning = false;
+  }
+};
+
+// ============================================
+// CHECK MEETUPS EVERY 5 SECONDS
+// ============================================
+
+const meetupMonitor = setInterval(
+  runMeetupMonitor,
+  5000
+);
+
+meetupMonitor.unref?.();
+
+// ============================================
+// SERVER CLEANUP
+// ============================================
+
+server.on("close", () => {
+  // Stop calling monitor
+
+  stopCallMonitor();
+
+  // Stop meetup monitor
+
+  clearInterval(meetupMonitor);
+
+  console.log("Call monitor stopped");
+
+  console.log("Meetup monitor stopped");
+});
+
+// ============================================
+// START SERVER
+// ============================================
 
 server.listen(PORT, () => {
   console.log(
     `Server running on port ${PORT}`
   );
+
+  console.log(
+    "Call monitor started"
+  );
+
+  console.log(
+    "Meetup monitor started"
+  );
+
+  // Complete overdue meetups immediately
+  // after server starts or restarts.
+
+  void runMeetupMonitor();
 });

@@ -1,4 +1,3 @@
-
 import * as BookingService from "../services/booking.service.js";
 
 const handleError = (res, error) => {
@@ -27,7 +26,11 @@ const handleError = (res, error) => {
   });
 };
 
+// ============================================
+// CREATE BOOKING
 // POST /bookings
+// ============================================
+
 export const createBooking = async (req, res) => {
   try {
     const booking = await BookingService.createBooking(
@@ -45,7 +48,11 @@ export const createBooking = async (req, res) => {
   }
 };
 
+// ============================================
+// GET MY BOOKINGS
 // GET /bookings/my-bookings
+// ============================================
+
 export const getMyBookings = async (req, res) => {
   try {
     const result = await BookingService.getMyBookings(
@@ -64,7 +71,11 @@ export const getMyBookings = async (req, res) => {
   }
 };
 
+// ============================================
+// GET BOOKING BY ID
 // GET /bookings/:id
+// ============================================
+
 export const getBookingById = async (req, res) => {
   try {
     const booking = await BookingService.getBookingById(
@@ -82,7 +93,11 @@ export const getBookingById = async (req, res) => {
   }
 };
 
+// ============================================
+// CANCEL BOOKING
 // PATCH /bookings/:id/cancel
+// ============================================
+
 export const cancelBooking = async (req, res) => {
   try {
     const booking = await BookingService.cancelBooking(
@@ -101,7 +116,11 @@ export const cancelBooking = async (req, res) => {
   }
 };
 
+// ============================================
+// ACCEPT / REJECT BOOKING
 // PATCH /bookings/:id/respond
+// ============================================
+
 export const respondToBooking = async (req, res) => {
   try {
     const booking = await BookingService.respondToBooking(
@@ -120,7 +139,34 @@ export const respondToBooking = async (req, res) => {
   }
 };
 
+// ============================================
+// START MEETUP (NEW)
+// PATCH /bookings/:id/start-meetup
+// ============================================
+
+export const startMeetup = async (req, res) => {
+  try {
+    const booking = await BookingService.startMeetup(
+      req.validatedParams.id,
+      req.user.id,
+      req.body.meetupCode
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Meetup started successfully",
+      data: { booking },
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// ============================================
+// ADMIN GET ALL BOOKINGS
 // GET /bookings/admin/all
+// ============================================
+
 export const getAllBookings = async (req, res) => {
   try {
     const result = await BookingService.getAllBookings(
@@ -138,13 +184,18 @@ export const getAllBookings = async (req, res) => {
   }
 };
 
+// ============================================
+// ADMIN UPDATE BOOKING STATUS
 // PATCH /bookings/admin/:id/status
+// ============================================
+
 export const updateAdminBookingStatus = async (req, res) => {
   try {
-    const booking = await BookingService.updateAdminBookingStatus(
-      req.validatedParams.id,
-      req.body
-    );
+    const booking =
+      await BookingService.updateAdminBookingStatus(
+        req.validatedParams.id,
+        req.body
+      );
 
     return res.status(200).json({
       success: true,

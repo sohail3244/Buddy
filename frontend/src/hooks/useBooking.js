@@ -1,5 +1,9 @@
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/apiClient";
 
 // ============================================
@@ -9,12 +13,26 @@ import { apiClient } from "@/lib/apiClient";
 export const BOOKING_QUERY_KEYS = {
   all: ["bookings"],
 
-  myBookings: (params) => ["bookings", "my-bookings", params],
+  myBookings: (params) => [
+    "bookings",
+    "my-bookings",
+    params,
+  ],
 
   detail: (id) => ["bookings", id],
 
-  adminBookings: (params) => ["bookings", "admin", params],
+  adminBookings: (params) => [
+    "bookings",
+    "admin",
+    params,
+  ],
 };
+
+// ============================================
+// CONFIGURATION
+// ============================================
+
+const BOOKING_REFRESH_INTERVAL = 5000;
 
 // ============================================
 // HELPER
@@ -41,12 +59,18 @@ const buildQueryString = (params = {}) => {
 // ============================================
 
 // Create Booking
+
 const createBooking = async (payload) => {
-  const { data } = await apiClient.post("/bookings", payload);
+  const { data } = await apiClient.post(
+    "/bookings",
+    payload
+  );
+
   return data;
 };
 
 // Get My Bookings
+
 const getMyBookings = async (params) => {
   const queryString = buildQueryString(params);
 
@@ -58,13 +82,21 @@ const getMyBookings = async (params) => {
 };
 
 // Get Booking By ID
+
 const getBookingById = async (id) => {
-  const { data } = await apiClient.get(`/bookings/${id}`);
+  const { data } = await apiClient.get(
+    `/bookings/${id}`
+  );
+
   return data;
 };
 
 // Cancel Booking
-const cancelBooking = async ({ id, payload = {} }) => {
+
+const cancelBooking = async ({
+  id,
+  payload = {},
+}) => {
   const { data } = await apiClient.patch(
     `/bookings/${id}/cancel`,
     payload
@@ -73,9 +105,12 @@ const cancelBooking = async ({ id, payload = {} }) => {
   return data;
 };
 
-
 // Companion Respond To Booking
-const respondToBooking = async ({ id, payload = {} }) => {
+
+const respondToBooking = async ({
+  id,
+  payload = {},
+}) => {
   const { data } = await apiClient.patch(
     `/bookings/${id}/respond`,
     payload
@@ -84,7 +119,26 @@ const respondToBooking = async ({ id, payload = {} }) => {
   return data;
 };
 
+// ============================================
+// START MEETUP API (NEW)
+// ============================================
+
+const startMeetup = async ({
+  id,
+  meetupCode,
+}) => {
+  const { data } = await apiClient.patch(
+    `/bookings/${id}/start-meetup`,
+    {
+      meetupCode,
+    }
+  );
+
+  return data;
+};
+
 // Admin Get All Bookings
+
 const getAllBookings = async (params) => {
   const queryString = buildQueryString(params);
 
@@ -96,7 +150,11 @@ const getAllBookings = async (params) => {
 };
 
 // Admin Update Booking Status
-const updateAdminBookingStatus = async ({ id, ...payload }) => {
+
+const updateAdminBookingStatus = async ({
+  id,
+  ...payload
+}) => {
   const { data } = await apiClient.patch(
     `/bookings/admin/${id}/status`,
     payload
@@ -110,6 +168,7 @@ const updateAdminBookingStatus = async ({ id, ...payload }) => {
 // ============================================
 
 // Create Booking
+
 export const useCreateBooking = () => {
   const queryClient = useQueryClient();
 
@@ -125,15 +184,30 @@ export const useCreateBooking = () => {
 };
 
 // Get My Bookings
-export const useMyBookings = (params = {}, options = {}) => {
+
+export const useMyBookings = (
+  params = {},
+  options = {}
+) => {
   return useQuery({
     queryKey: BOOKING_QUERY_KEYS.myBookings(params),
+
     queryFn: () => getMyBookings(params),
+
+    refetchInterval: BOOKING_REFRESH_INTERVAL,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: true,
+
+    refetchOnReconnect: true,
+
     ...options,
   });
 };
 
 // Cancel Booking
+
 export const useCancelBooking = () => {
   const queryClient = useQueryClient();
 
@@ -147,7 +221,9 @@ export const useCancelBooking = () => {
 
       if (variables?.id) {
         queryClient.invalidateQueries({
-          queryKey: BOOKING_QUERY_KEYS.detail(variables.id),
+          queryKey: BOOKING_QUERY_KEYS.detail(
+            variables.id
+          ),
         });
       }
     },
@@ -159,6 +235,7 @@ export const useCancelBooking = () => {
 // ============================================
 
 // Accept / Reject Booking
+
 export const useRespondToBooking = () => {
   const queryClient = useQueryClient();
 
@@ -172,9 +249,33 @@ export const useRespondToBooking = () => {
 
       if (variables?.id) {
         queryClient.invalidateQueries({
-          queryKey: BOOKING_QUERY_KEYS.detail(variables.id),
+          queryKey: BOOKING_QUERY_KEYS.detail(
+            variables.id
+          ),
         });
       }
+    },
+  });
+};
+
+// ============================================
+// START MEETUP HOOK (NEW)
+// ============================================
+
+export const useStartMeetup = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: startMeetup,
+
+    // Do not retry incorrect meetup codes
+
+    retry: false,
+
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: BOOKING_QUERY_KEYS.all,
+      });
     },
   });
 };
@@ -183,11 +284,25 @@ export const useRespondToBooking = () => {
 // BOOKING DETAIL HOOK
 // ============================================
 
-export const useBookingById = (id, options = {}) => {
+export const useBookingById = (
+  id,
+  options = {}
+) => {
   return useQuery({
     queryKey: BOOKING_QUERY_KEYS.detail(id),
+
     queryFn: () => getBookingById(id),
+
     enabled: Boolean(id),
+
+    refetchInterval: BOOKING_REFRESH_INTERVAL,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: true,
+
+    refetchOnReconnect: true,
+
     ...options,
   });
 };
@@ -197,15 +312,30 @@ export const useBookingById = (id, options = {}) => {
 // ============================================
 
 // Get All Bookings
-export const useAdminBookings = (params = {}, options = {}) => {
+
+export const useAdminBookings = (
+  params = {},
+  options = {}
+) => {
   return useQuery({
-    queryKey: BOOKING_QUERY_KEYS.adminBookings(params),
+    queryKey: BOOKING_QUERY_KEYS.adminBookings(
+      params
+    ),
+
     queryFn: () => getAllBookings(params),
+
+    refetchInterval: BOOKING_REFRESH_INTERVAL,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: true,
+
     ...options,
   });
 };
 
 // Update Booking Status
+
 export const useUpdateAdminBookingStatus = () => {
   const queryClient = useQueryClient();
 
@@ -219,7 +349,9 @@ export const useUpdateAdminBookingStatus = () => {
 
       if (variables?.id) {
         queryClient.invalidateQueries({
-          queryKey: BOOKING_QUERY_KEYS.detail(variables.id),
+          queryKey: BOOKING_QUERY_KEYS.detail(
+            variables.id
+          ),
         });
       }
     },

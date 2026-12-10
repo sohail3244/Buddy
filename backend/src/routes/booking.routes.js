@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 
 import authMiddleware from "../middleware/auth.middleware.js";
@@ -15,6 +14,7 @@ import {
   getBookingById,
   cancelBooking,
   respondToBooking,
+  startMeetup,
   getAllBookings,
   updateAdminBookingStatus,
 } from "../controllers/booking.controller.js";
@@ -23,6 +23,7 @@ import {
   createBookingSchema,
   cancelBookingSchema,
   respondBookingSchema,
+  startMeetupSchema,
   adminBookingStatusSchema,
   bookingQuerySchema,
   bookingIdSchema,
@@ -61,6 +62,7 @@ const superAdminOnly = (req, res, next) => {
 // ============================================
 
 // POST /bookings
+
 router.post(
   "/",
   authMiddleware,
@@ -70,6 +72,7 @@ router.post(
 );
 
 // GET /bookings/my-bookings
+
 router.get(
   "/my-bookings",
   authMiddleware,
@@ -79,6 +82,7 @@ router.get(
 );
 
 // PATCH /bookings/:id/cancel
+
 router.patch(
   "/:id/cancel",
   authMiddleware,
@@ -89,11 +93,11 @@ router.patch(
 );
 
 // ============================================
-// COMPANION OWNER ROUTE
-// Companion is an existing CUSTOMER with a profile
+// COMPANION OWNER ROUTES
 // ============================================
 
 // PATCH /bookings/:id/respond
+
 router.patch(
   "/:id/respond",
   authMiddleware,
@@ -104,10 +108,26 @@ router.patch(
 );
 
 // ============================================
+// START MEETUP ROUTE (NEW)
+// ============================================
+
+// PATCH /bookings/:id/start-meetup
+
+router.patch(
+  "/:id/start-meetup",
+  authMiddleware,
+  customerOnly,
+  validateParams(bookingIdSchema),
+  validate(startMeetupSchema),
+  startMeetup
+);
+
+// ============================================
 // ADMIN BOOKING ROUTES
 // ============================================
 
 // GET /bookings/admin/all
+
 router.get(
   "/admin/all",
   authMiddleware,
@@ -117,6 +137,7 @@ router.get(
 );
 
 // PATCH /bookings/admin/:id/status
+
 router.patch(
   "/admin/:id/status",
   authMiddleware,
@@ -132,6 +153,7 @@ router.patch(
 // ============================================
 
 // GET /bookings/:id
+
 router.get(
   "/:id",
   authMiddleware,

@@ -15,6 +15,20 @@ export const ACTIVE_CALL_STATUSES = [
   "ONGOING",
 ];
 
+const getCallableBookingFilter = () => ({
+  OR: [
+    {
+      status: "ACCEPTED",
+    },
+    {
+      status: "MEETUP_STARTED",
+      meetupEndsAt: {
+        gt: new Date(),
+      },
+    },
+  ],
+});
+
 const userSelect = {
   id: true,
   name: true,
@@ -42,7 +56,6 @@ export const checkCallPermission = async (
   const booking = await db.booking.findFirst({
     where: {
       id: bookingId,
-      status: "ACCEPTED",
 
       customer: {
         status: "ACTIVE",
@@ -57,14 +70,20 @@ export const checkCallPermission = async (
         },
       },
 
-      OR: [
+      AND: [
+        getCallableBookingFilter(),
+
         {
-          customerId: userId,
-        },
-        {
-          companionProfile: {
-            userId,
-          },
+          OR: [
+            {
+              customerId: userId,
+            },
+            {
+              companionProfile: {
+                userId,
+              },
+            },
+          ],
         },
       ],
     },
@@ -87,19 +106,23 @@ export const checkCallPermission = async (
 
   if (!booking) {
     throw createError(
-      "Calling is allowed only for accepted bookings",
+      "Calling is allowed only for accepted bookings or active meetups",
       403
     );
   }
 
-  const isCustomer = booking.customerId === userId;
+  const isCustomer =
+    booking.customerId === userId;
 
   const receiver = isCustomer
     ? booking.companionProfile.user
     : booking.customer;
 
   if (receiver.id === userId) {
-    throw createError("You cannot call yourself", 400);
+    throw createError(
+      "You cannot call yourself",
+      400
+    );
   }
 
   return {
@@ -115,8 +138,6 @@ export const checkCallPermission = async (
 export const getCallingContacts = async (userId) => {
   const bookings = await prisma.booking.findMany({
     where: {
-      status: "ACCEPTED",
-
       customer: {
         status: "ACTIVE",
         role: "CUSTOMER",
@@ -124,20 +145,27 @@ export const getCallingContacts = async (userId) => {
 
       companionProfile: {
         status: "APPROVED",
+
         user: {
           status: "ACTIVE",
           role: "CUSTOMER",
         },
       },
 
-      OR: [
+      AND: [
+        getCallableBookingFilter(),
+
         {
-          customerId: userId,
-        },
-        {
-          companionProfile: {
-            userId,
-          },
+          OR: [
+            {
+              customerId: userId,
+            },
+            {
+              companionProfile: {
+                userId,
+              },
+            },
+          ],
         },
       ],
     },
@@ -155,6 +183,7 @@ export const getCallingContacts = async (userId) => {
       companionProfile: {
         select: {
           userId: true,
+
           user: {
             select: userSelect,
           },
@@ -170,28 +199,36 @@ export const getCallingContacts = async (userId) => {
   const contacts = new Map();
 
   for (const booking of bookings) {
-    const isCustomer = booking.customerId === userId;
+    const isCustomer =
+      booking.customerId === userId;
 
     const otherUser = isCustomer
       ? booking.companionProfile.user
       : booking.customer;
 
-    if (otherUser.id === userId) continue;
+    if (otherUser.id === userId) {
+      continue;
+    }
 
     if (!contacts.has(otherUser.id)) {
       contacts.set(otherUser.id, {
         id: otherUser.id,
         name: otherUser.name,
         profilePhoto: otherUser.profilePhoto,
+
         bookingId: booking.id,
         bookingStatus: booking.status,
+
         startsAt: booking.startsAt,
+
         canCall: true,
       });
     }
   }
 
-  const contactList = Array.from(contacts.values());
+  const contactList = Array.from(
+    contacts.values()
+  );
 
   if (!contactList.length) {
     return [];
@@ -203,8 +240,11 @@ export const getCallingContacts = async (userId) => {
     await prisma.pushSubscription.findMany({
       where: {
         userId: {
-          in: contactList.map((contact) => contact.id),
+          in: contactList.map(
+            (contact) => contact.id
+          ),
         },
+
         isActive: true,
       },
 
@@ -216,12 +256,17 @@ export const getCallingContacts = async (userId) => {
     });
 
   const pushEnabledUsers = new Set(
-    subscriptions.map((subscription) => subscription.userId)
+    subscriptions.map(
+      (subscription) => subscription.userId
+    )
   );
 
   return contactList.map((contact) => ({
     ...contact,
-    pushEnabled: pushEnabledUsers.has(contact.id),
+
+    pushEnabled: pushEnabledUsers.has(
+      contact.id
+    ),
   }));
 };
 
@@ -384,7 +429,7 @@ export const getPendingIncomingCall = async (userId) => {
     if (
       activeCall.status !== "RINGING" ||
       Date.now() - activeCall.ringingAt.getTime() >=
-        RING_TIMEOUT
+      RING_TIMEOUT
     ) {
       return null;
     }
@@ -436,7 +481,7 @@ export const getCurrentActiveCall = async (userId) => {
     if (
       activeCall.status === "RINGING" &&
       Date.now() - activeCall.ringingAt.getTime() >=
-        RING_TIMEOUT
+      RING_TIMEOUT
     ) {
       return null;
     }
@@ -445,7 +490,7 @@ export const getCurrentActiveCall = async (userId) => {
       activeCall.status === "ACCEPTED" &&
       activeCall.acceptedAt &&
       Date.now() - activeCall.acceptedAt.getTime() >=
-        CONNECTION_TIMEOUT
+      CONNECTION_TIMEOUT
     ) {
       return null;
     }
@@ -633,12 +678,12 @@ export const endCall = async (callId, userId) => {
 
   const durationSeconds = call.connectedAt
     ? Math.max(
-        0,
-        Math.floor(
-          (now.getTime() -
-            call.connectedAt.getTime()) / 1000
-        )
+      0,
+      Math.floor(
+        (now.getTime() -
+          call.connectedAt.getTime()) / 1000
       )
+    )
     : 0;
 
   let status = "COMPLETED";
@@ -713,11 +758,11 @@ export const terminateCall = async (
 
       durationSeconds: call.connectedAt
         ? Math.max(
-            0,
-            Math.floor(
-              (now - call.connectedAt) / 1000
-            )
+          0,
+          Math.floor(
+            (now - call.connectedAt) / 1000
           )
+        )
         : 0,
     });
   } catch (error) {

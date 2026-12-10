@@ -1,6 +1,7 @@
+
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -28,11 +29,13 @@ import {
   ExternalLink,
   UserRound,
   Info,
+  Crown,
   Image as ImageIcon,
 } from "lucide-react";
 
 import { usePublicCompanionById } from "@/hooks/useCompanion";
 import { useCreateBooking } from "@/hooks/useBooking";
+import apiClient from "@/lib/apiClient";
 
 // ============================================
 // DYNAMIC MAP COMPONENT
@@ -197,6 +200,27 @@ export default function CompanionDetailPage() {
 
   const [customerNote, setCustomerNote] = useState("");
 
+  // ============================================
+  // SUBSCRIPTION STATES
+  // ============================================
+
+  const [
+    showSubscriptionModal,
+    setShowSubscriptionModal,
+  ] = useState(false);
+
+  const [
+    isCheckingSubscription,
+    setIsCheckingSubscription,
+  ] = useState(false);
+
+  const [subscriptionReason, setSubscriptionReason] =
+    useState("");
+
+  const subscriptionCheckRef = useRef(false);
+
+  const subscriptionDialogRef = useRef(null);
+
   // MAP STATES
 
   const [latitude, setLatitude] = useState(null);
@@ -322,12 +346,87 @@ export default function CompanionDetailPage() {
   };
 
   // ==========================================
-  // BOOKING FORM CONTROLS
+  // CHECK SUBSCRIPTION BEFORE BOOKING
   // ==========================================
 
-  const handleOpenBooking = () => {
-    setShowBookingForm(true);
+  const handleOpenBooking = async () => {
+    if (
+      subscriptionCheckRef.current ||
+      isBookingPending
+    ) {
+      return;
+    }
+
+    subscriptionCheckRef.current = true;
+
+    setIsCheckingSubscription(true);
+    setSubscriptionReason("");
+
+    try {
+      const { data: response } = await apiClient.get(
+        "/subscriptions/check-booking"
+      );
+
+      const permission = response?.data;
+
+      if (
+        response?.success !== true ||
+        typeof permission?.allowed !== "boolean"
+      ) {
+        throw new Error(
+          "Unable to verify your subscription."
+        );
+      }
+
+      // NO SUBSCRIPTION / EXPIRED / LIMIT REACHED
+
+      if (!permission.allowed) {
+        setSubscriptionReason(
+          permission.reason ||
+            "You need an active subscription plan to book a companion."
+        );
+
+        setShowBookingForm(false);
+        setShowSubscriptionModal(true);
+
+        return;
+      }
+
+      // ACTIVE SUBSCRIPTION WITH AVAILABLE BOOKINGS
+
+      setShowSubscriptionModal(false);
+      setShowBookingForm(true);
+    } catch (error) {
+      const message = error?.response?.data?.message;
+
+      toast.error(
+        error?.code === "ERR_NETWORK"
+          ? "Network error. Please check your internet connection."
+          : typeof message === "string" && message.trim()
+            ? message
+            : error?.response?.status >= 500
+              ? "Unable to check subscription. Please try again."
+              : error?.message ||
+                "Unable to check your subscription.",
+        {
+          id: "subscription-check-error",
+        }
+      );
+    } finally {
+      subscriptionCheckRef.current = false;
+      setIsCheckingSubscription(false);
+    }
   };
+
+  // CLOSE SUBSCRIPTION POPUP
+
+  const handleCloseSubscriptionModal = () => {
+    setShowSubscriptionModal(false);
+  };
+
+  // ==========================================
+  // BOOKING FORM CONTROLS
+  // ==========================================
 
   const handleCloseBooking = () => {
     if (isBookingPending) return;
@@ -342,7 +441,13 @@ export default function CompanionDetailPage() {
   // ==========================================
 
   useEffect(() => {
-    if (!showBookingForm && !showGallery) return;
+    if (
+      !showBookingForm &&
+      !showGallery &&
+      !showSubscriptionModal
+    ) {
+      return;
+    }
 
     const previousOverflow =
       document.body.style.overflow;
@@ -351,7 +456,9 @@ export default function CompanionDetailPage() {
 
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
-        if (showGallery) {
+        if (showSubscriptionModal) {
+          setShowSubscriptionModal(false);
+        } else if (showGallery) {
           setShowGallery(false);
         } else if (!isBookingPending) {
           setShowBookingForm(false);
@@ -394,13 +501,64 @@ export default function CompanionDetailPage() {
   }, [
     showBookingForm,
     showGallery,
+    showSubscriptionModal,
     isBookingPending,
     photos.length,
   ]);
 
+  // SUBSCRIPTION POPUP KEYBOARD ACCESSIBILITY
+
+  useEffect(() => {
+    if (!showSubscriptionModal) return;
+
+    const previousElement = document.activeElement;
+
+    const dialog = subscriptionDialogRef.current;
+
+    dialog?.focus();
+
+    const handleTab = (event) => {
+      if (event.key !== "Tab") return;
+
+      const elements = dialog?.querySelectorAll(
+        'button:not([disabled]), a[href]'
+      );
+
+      if (!elements?.length) return;
+
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+
+      if (
+        event.shiftKey &&
+        (
+          document.activeElement === first ||
+          document.activeElement === dialog
+        )
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (
+        !event.shiftKey &&
+        document.activeElement === last
+      ) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleTab);
+
+    return () => {
+      window.removeEventListener("keydown", handleTab);
+      previousElement?.focus();
+    };
+  }, [showSubscriptionModal]);
+
   useEffect(() => {
     setActivePhoto(0);
     setShowGallery(false);
+    setShowSubscriptionModal(false);
   }, [id]);
 
   // ==========================================
@@ -714,11 +872,8 @@ export default function CompanionDetailPage() {
 
                   {companion.status === "APPROVED" && (
                     <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-[10px] font-bold text-emerald-700 shadow-sm sm:left-5 sm:top-5 sm:text-xs">
-
                       <ShieldCheck size={15} />
-
                       Approved Profile
-
                     </div>
                   )}
 
@@ -774,26 +929,20 @@ export default function CompanionDetailPage() {
                       </h1>
 
                       <div className="mt-2 flex items-center gap-1.5 text-xs text-white/85 sm:text-sm">
-
                         <MapPin
                           size={15}
                           className="shrink-0"
                         />
-
                         <span>{location}</span>
-
                       </div>
 
                     </div>
 
                     {photos.length > 0 && (
                       <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-black/30 px-3 py-2 text-[11px] font-medium text-white backdrop-blur-md">
-
                         <Camera size={14} />
-
                         {currentPhotoIndex + 1}/
                         {photos.length}
-
                       </div>
                     )}
 
@@ -823,7 +972,6 @@ export default function CompanionDetailPage() {
                             : "border-transparent opacity-75 hover:opacity-100"
                         }`}
                       >
-
                         <ProfileImage
                           src={photo}
                           alt={`Gallery photo ${index + 1}`}
@@ -845,13 +993,11 @@ export default function CompanionDetailPage() {
                       onClick={() => setShowGallery(true)}
                       className="flex h-19 w-19 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 sm:h-24 sm:w-24"
                     >
-
                       <ImageIcon size={20} />
 
                       <span className="text-[10px] font-semibold">
                         View All
                       </span>
-
                     </button>
 
                   </div>
@@ -867,39 +1013,27 @@ export default function CompanionDetailPage() {
 
                   {gender && (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600">
-
                       <UserRound size={14} />
-
                       {formatLabel(gender)}
-
                     </span>
                   )}
 
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">
-
                     <Heart size={14} />
-
                     Companion
-
                   </span>
 
                   {languages.length > 0 && (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700">
-
                       <Languages size={14} />
-
                       {languages.length} Languages
-
                     </span>
                   )}
 
                   {activities.length > 0 && (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
-
                       <Sparkles size={14} />
-
                       {activities.length} Activities
-
                     </span>
                   )}
 
@@ -910,14 +1044,12 @@ export default function CompanionDetailPage() {
             </section>
 
             {/* ================================= */}
-            {/* NEW BOOK THIS COMPANION CARD */}
+            {/* BOOK THIS COMPANION CARD */}
             {/* ================================= */}
 
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-5">
 
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-
-                {/* HOURLY PRICE */}
 
                 <div>
                   <p className="text-xs font-medium text-slate-500">
@@ -937,26 +1069,40 @@ export default function CompanionDetailPage() {
                   </div>
                 </div>
 
-                {/* BOOK THIS COMPANION BUTTON */}
+                {/* BOOKING BUTTON WITH SUBSCRIPTION CHECK */}
 
                 <button
                   type="button"
                   onClick={handleOpenBooking}
-                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-100 transition hover:bg-blue-700 active:scale-[0.98] sm:w-auto"
+                  disabled={
+                    isCheckingSubscription ||
+                    isBookingPending
+                  }
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-100 transition hover:bg-blue-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                 >
+                  {isCheckingSubscription ? (
+                    <>
+                      <Loader2
+                        size={19}
+                        className="shrink-0 animate-spin"
+                      />
+                      Checking Subscription...
+                    </>
+                  ) : (
+                    <>
+                      <CalendarDays
+                        size={19}
+                        className="shrink-0"
+                      />
 
-                  <CalendarDays
-                    size={19}
-                    className="shrink-0"
-                  />
+                      Book This Companion
 
-                  Book This Companion
-
-                  <ArrowRight
-                    size={17}
-                    className="shrink-0"
-                  />
-
+                      <ArrowRight
+                        size={17}
+                        className="shrink-0"
+                      />
+                    </>
+                  )}
                 </button>
 
               </div>
@@ -976,23 +1122,17 @@ export default function CompanionDetailPage() {
 
             </section>
 
-            {/* ================================= */}
             {/* ABOUT SECTION */}
-            {/* ================================= */}
 
             <SectionCard
               icon={UserRound}
               title="About Me"
               subtitle={`Get to know ${displayName}`}
             >
-
               <p className="whitespace-pre-line wrap-break-word text-sm leading-7 text-slate-600 sm:text-[15px]">
-
                 {companion.bio ||
                   "No description available."}
-
               </p>
-
             </SectionCard>
 
             {/* ACTIVITIES */}
@@ -1002,7 +1142,6 @@ export default function CompanionDetailPage() {
               title="Activities I Enjoy"
               subtitle="Things we can do together"
             >
-
               {activities.length > 0 ? (
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
 
@@ -1011,19 +1150,13 @@ export default function CompanionDetailPage() {
                       key={`${activity}-${index}`}
                       className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50 p-3"
                     >
-
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
-
                         <Sparkles size={17} />
-
                       </div>
 
                       <span className="min-w-0 wrap-break-word text-xs font-semibold text-slate-700 sm:text-sm">
-
                         {formatLabel(activity)}
-
                       </span>
-
                     </div>
                   ))}
 
@@ -1031,7 +1164,6 @@ export default function CompanionDetailPage() {
               ) : (
                 <EmptyDetails text="No activities added." />
               )}
-
             </SectionCard>
 
             {/* LANGUAGES AND INTERESTS */}
@@ -1043,7 +1175,6 @@ export default function CompanionDetailPage() {
                 title="Languages"
                 subtitle="Communication preferences"
               >
-
                 {languages.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
 
@@ -1060,7 +1191,6 @@ export default function CompanionDetailPage() {
                 ) : (
                   <EmptyDetails text="No languages added." />
                 )}
-
               </SectionCard>
 
               <SectionCard
@@ -1068,7 +1198,6 @@ export default function CompanionDetailPage() {
                 title="Interests"
                 subtitle="Things I am passionate about"
               >
-
                 {interests.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
 
@@ -1085,7 +1214,6 @@ export default function CompanionDetailPage() {
                 ) : (
                   <EmptyDetails text="No interests added." />
                 )}
-
               </SectionCard>
 
             </div>
@@ -1095,13 +1223,10 @@ export default function CompanionDetailPage() {
             <div className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-4 sm:p-5">
 
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-blue-600">
-
                 <ShieldCheck size={22} />
-
               </div>
 
               <div>
-
                 <h3 className="text-sm font-bold text-slate-800">
                   Safe & Respectful Experiences
                 </h3>
@@ -1112,7 +1237,6 @@ export default function CompanionDetailPage() {
                   boundaries and choose a safe public
                   meeting location.
                 </p>
-
               </div>
 
             </div>
@@ -1132,13 +1256,11 @@ export default function CompanionDetailPage() {
                 <div className="flex items-center gap-3">
 
                   <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border-2 border-white/40 bg-white/10">
-
                     <ProfileImage
                       src={profilePhoto}
                       alt={displayName}
                       className="h-full w-full object-cover"
                     />
-
                   </div>
 
                   <div className="min-w-0">
@@ -1203,18 +1325,35 @@ export default function CompanionDetailPage() {
 
                 <div className="border-t border-slate-100" />
 
+                {/* DESKTOP BOOKING BUTTON */}
+
                 <button
                   type="button"
                   onClick={handleOpenBooking}
-                  className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-4 text-sm font-bold text-white shadow-lg shadow-blue-600/15 transition hover:bg-blue-700 active:scale-[0.98]"
+                  disabled={
+                    isCheckingSubscription ||
+                    isBookingPending
+                  }
+                  className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-4 text-sm font-bold text-white shadow-lg shadow-blue-600/15 transition hover:bg-blue-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
                 >
+                  {isCheckingSubscription ? (
+                    <>
+                      <Loader2
+                        size={19}
+                        className="animate-spin"
+                      />
 
-                  <CalendarDays size={19} />
+                      Checking Subscription...
+                    </>
+                  ) : (
+                    <>
+                      <CalendarDays size={19} />
 
-                  Book This Companion
+                      Book This Companion
 
-                  <ArrowRight size={17} />
-
+                      <ArrowRight size={17} />
+                    </>
+                  )}
                 </button>
 
                 <p className="text-center text-[11px] leading-5 text-slate-400">
@@ -1245,7 +1384,6 @@ export default function CompanionDetailPage() {
                     key={step}
                     className="flex items-center gap-3"
                   >
-
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-600">
                       {index + 1}
                     </span>
@@ -1253,7 +1391,6 @@ export default function CompanionDetailPage() {
                     <p className="text-xs leading-5 text-slate-600">
                       {step}
                     </p>
-
                   </div>
                 ))}
 
@@ -1267,7 +1404,179 @@ export default function CompanionDetailPage() {
 
       </div>
 
-      
+      {/* ====================================== */}
+      {/* SUBSCRIPTION REQUIRED POPUP - NEW */}
+      {/* ====================================== */}
+
+      {showSubscriptionModal && (
+        <div className="fixed inset-0 z-10000 flex items-center justify-center p-4 sm:p-6">
+
+          {/* BACKDROP */}
+
+          <div
+            aria-hidden="true"
+            onClick={handleCloseSubscriptionModal}
+            className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm"
+          />
+
+          {/* POPUP CONTENT */}
+
+          <div
+            ref={subscriptionDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="subscription-title"
+            aria-describedby="subscription-description"
+            className="relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white shadow-2xl outline-none"
+          >
+
+            {/* TOP DESIGN */}
+
+            <div className="relative overflow-hidden bg-linear-to-br from-blue-600 to-indigo-700 px-5 pb-12 pt-8 text-center text-white">
+
+              <div className="pointer-events-none absolute -left-12 -top-12 h-40 w-40 rounded-full bg-white/10" />
+
+              <div className="pointer-events-none absolute -bottom-20 -right-10 h-48 w-48 rounded-full bg-white/10" />
+
+              {/* CLOSE BUTTON */}
+
+              <button
+                type="button"
+                aria-label="Close subscription popup"
+                onClick={handleCloseSubscriptionModal}
+                className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+              >
+                <X size={19} />
+              </button>
+
+              {/* CROWN ICON */}
+
+              <div className="relative mx-auto flex h-20 w-20 items-center justify-center rounded-3xl border border-white/20 bg-white/15 shadow-lg backdrop-blur-sm">
+
+                <Crown
+                  size={40}
+                  strokeWidth={1.8}
+                />
+
+                <div className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-blue-600 bg-white text-blue-600">
+                  <ShieldCheck size={17} />
+                </div>
+
+              </div>
+
+              <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-blue-100">
+                Buddy Membership
+              </p>
+
+              <h2
+                id="subscription-title"
+                className="mt-2 text-xl font-extrabold sm:text-2xl"
+              >
+                Subscription Required
+              </h2>
+
+            </div>
+
+            {/* POPUP BODY */}
+
+            <div className="relative -mt-5 rounded-t-3xl bg-white px-5 pb-6 pt-6 sm:px-7">
+
+              <p
+                id="subscription-description"
+                className="text-center text-sm leading-6 text-slate-500"
+              >
+                You need an active subscription plan with
+                available bookings to book this companion.
+                Please select a plan to continue.
+              </p>
+
+              {/* BACKEND REASON */}
+
+              {subscriptionReason && (
+                <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3">
+
+                  <Info
+                    size={18}
+                    className="mt-0.5 shrink-0 text-amber-600"
+                  />
+
+                  <p className="text-xs font-semibold leading-5 text-amber-700">
+                    {subscriptionReason}
+                  </p>
+
+                </div>
+              )}
+
+              {/* SUBSCRIPTION BENEFITS */}
+
+              <div className="mt-5 space-y-3 rounded-2xl border border-slate-100 bg-slate-50 p-4">
+
+                <div className="flex items-center gap-3">
+                  <CheckCircle2
+                    size={18}
+                    className="shrink-0 text-blue-600"
+                  />
+
+                  <span className="text-xs font-medium text-slate-600 sm:text-sm">
+                    Unlock companion bookings
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <CheckCircle2
+                    size={18}
+                    className="shrink-0 text-blue-600"
+                  />
+
+                  <span className="text-xs font-medium text-slate-600 sm:text-sm">
+                    Choose a plan that suits you
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <CheckCircle2
+                    size={18}
+                    className="shrink-0 text-blue-600"
+                  />
+
+                  <span className="text-xs font-medium text-slate-600 sm:text-sm">
+                    Access your membership benefits
+                  </span>
+                </div>
+
+              </div>
+
+              {/* SELECT PLANS BUTTON */}
+
+              <Link
+                href="/buddy/my-subscription"
+                onClick={handleCloseSubscriptionModal}
+                className="mt-6 flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-indigo-600 px-5 py-4 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:opacity-90 active:scale-[0.98]"
+              >
+                <Crown size={19} />
+
+                Select Plans
+
+                <ArrowRight size={18} />
+              </Link>
+
+              {/* MAYBE LATER BUTTON */}
+
+              <button
+                type="button"
+                onClick={handleCloseSubscriptionModal}
+                className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl text-sm font-semibold text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+              >
+                Maybe Later
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
+      )}
 
       {/* ====================================== */}
       {/* FULL SCREEN GALLERY */}
@@ -1366,13 +1675,11 @@ export default function CompanionDetailPage() {
                       : "border-transparent opacity-50 hover:opacity-100"
                   }`}
                 >
-
                   <ProfileImage
                     src={photo}
                     alt={`Photo ${index + 1}`}
                     className="h-full w-full object-cover"
                   />
-
                 </button>
               ))}
 
@@ -1424,13 +1731,11 @@ export default function CompanionDetailPage() {
                 <div className="flex min-w-0 items-center gap-3">
 
                   <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-blue-50 sm:h-14 sm:w-14">
-
                     <ProfileImage
                       src={profilePhoto}
                       alt={displayName}
                       className="h-full w-full object-cover"
                     />
-
                   </div>
 
                   <div className="min-w-0">
@@ -1458,18 +1763,14 @@ export default function CompanionDetailPage() {
                   onClick={handleCloseBooking}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 disabled:opacity-50"
                 >
-
                   <X size={20} />
-
                 </button>
 
               </div>
 
             </div>
 
-            {/* ================================= */}
             {/* BOOKING FORM */}
-            {/* ================================= */}
 
             <form
               onSubmit={handleBookingSubmit}
@@ -1607,13 +1908,11 @@ export default function CompanionDetailPage() {
                             </span>
 
                             <span className="text-[10px] font-medium text-slate-500 sm:text-xs">
-
                               ₹
                               {formatPrice(
                                 hourlyRate *
                                   (Number(option.value) / 60)
                               )}
-
                             </span>
 
                           </button>
@@ -1678,9 +1977,7 @@ export default function CompanionDetailPage() {
                       <div className="flex items-start gap-3">
 
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-600">
-
                           <MapPin size={21} />
-
                         </div>
 
                         <div className="min-w-0">
@@ -1705,13 +2002,11 @@ export default function CompanionDetailPage() {
                           onClick={handleOpenMap}
                           className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-3 text-xs font-bold text-blue-600 transition hover:bg-blue-50 sm:text-sm"
                         >
-
                           <MapPin size={17} />
 
                           {hasLocation
                             ? "Change Location"
                             : "Select Location on Map"}
-
                         </button>
                       )}
 
@@ -1732,9 +2027,7 @@ export default function CompanionDetailPage() {
                               onClick={handleCloseMap}
                               className="rounded-lg bg-white p-2 text-slate-500"
                             >
-
                               <X size={17} />
-
                             </button>
 
                           </div>
@@ -1783,11 +2076,9 @@ export default function CompanionDetailPage() {
                             disabled={!draftLocation}
                             className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
                           >
-
                             <CheckCircle2 size={18} />
 
                             Confirm Location
-
                           </button>
 
                         </div>
@@ -1799,11 +2090,8 @@ export default function CompanionDetailPage() {
                         <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
 
                           <div className="flex items-center gap-2 text-xs font-bold text-emerald-700">
-
                             <CheckCircle2 size={17} />
-
                             Meeting point selected
-
                           </div>
 
                           <div className="mt-3 grid grid-cols-2 gap-2">
@@ -1828,11 +2116,9 @@ export default function CompanionDetailPage() {
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:underline"
                             >
-
                               <ExternalLink size={14} />
 
                               View on Google Maps
-
                             </a>
 
                             <button
@@ -1840,11 +2126,9 @@ export default function CompanionDetailPage() {
                               onClick={handleRemoveLocation}
                               className="inline-flex items-center gap-1 text-xs font-semibold text-red-500"
                             >
-
                               <X size={14} />
 
                               Remove
-
                             </button>
 
                           </div>
@@ -1948,9 +2232,7 @@ export default function CompanionDetailPage() {
                         </div>
 
                         <span className="text-2xl font-extrabold text-blue-600">
-
                           ₹{formatPrice(estimatedAmount)}
-
                         </span>
 
                       </div>
@@ -1978,9 +2260,7 @@ export default function CompanionDetailPage() {
 
               </div>
 
-              {/* ================================= */}
               {/* STICKY FORM FOOTER */}
-              {/* ================================= */}
 
               <div className="shrink-0 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-5px_20px_rgba(15,23,42,0.04)] sm:px-6 sm:py-4">
 
@@ -1999,11 +2279,9 @@ export default function CompanionDetailPage() {
                   </div>
 
                   <div className="flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
-
                     <Clock size={14} />
 
                     {Number(durationMinutes) / 60} Hours
-
                   </div>
 
                 </div>
@@ -2016,9 +2294,7 @@ export default function CompanionDetailPage() {
                     onClick={handleCloseBooking}
                     className="min-h-12 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
                   >
-
                     Cancel
-
                   </button>
 
                   <button
@@ -2026,7 +2302,6 @@ export default function CompanionDetailPage() {
                     disabled={isBookingPending || showMap}
                     className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-3 text-xs font-bold text-white shadow-lg shadow-blue-100 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
                   >
-
                     {isBookingPending ? (
                       <>
                         <Loader2
@@ -2043,7 +2318,6 @@ export default function CompanionDetailPage() {
                         Send Booking Request
                       </>
                     )}
-
                   </button>
 
                 </div>
@@ -2078,13 +2352,11 @@ function ProfileImage({
       <div
         className={`flex items-center justify-center bg-linear-to-br from-blue-100 to-indigo-100 ${className}`}
       >
-
         <UserRound
           size={32}
           strokeWidth={1.3}
           className="text-blue-400"
         />
-
       </div>
     );
   }
@@ -2116,24 +2388,18 @@ function SectionCard({
       <div className="mb-5 flex items-center gap-3">
 
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 sm:h-12 sm:w-12">
-
           <Icon size={21} />
-
         </div>
 
         <div className="min-w-0">
 
           <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">
-
             {title}
-
           </h2>
 
           {subtitle && (
             <p className="mt-0.5 text-[11px] leading-5 text-slate-400 sm:text-xs">
-
               {subtitle}
-
             </p>
           )}
 
@@ -2154,9 +2420,7 @@ function SectionCard({
 function EmptyDetails({ text }) {
   return (
     <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
-
       {text}
-
     </div>
   );
 }
@@ -2174,23 +2438,17 @@ function BookingFeature({
     <div className="flex items-start gap-3">
 
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-
         <Icon size={19} />
-
       </div>
 
       <div>
 
         <h3 className="text-xs font-bold text-slate-800">
-
           {title}
-
         </h3>
 
         <p className="mt-1 text-xs leading-5 text-slate-500">
-
           {description}
-
         </p>
 
       </div>
@@ -2212,23 +2470,17 @@ function FormSectionHeading({
     <div className="flex items-start gap-3">
 
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-xs font-extrabold text-blue-600">
-
         {number}
-
       </div>
 
       <div>
 
         <h3 className="text-sm font-extrabold text-slate-900 sm:text-base">
-
           {title}
-
         </h3>
 
         <p className="mt-1 text-xs leading-5 text-slate-500">
-
           {description}
-
         </p>
 
       </div>
@@ -2246,15 +2498,11 @@ function CoordinateBox({ label, value }) {
     <div className="min-w-0 rounded-lg border border-slate-100 bg-white p-2.5">
 
       <p className="text-[10px] text-slate-400">
-
         {label}
-
       </p>
 
       <p className="mt-1 break-all text-xs font-bold text-slate-800 sm:text-sm">
-
         {Number(value).toFixed(7)}
-
       </p>
 
     </div>
@@ -2323,7 +2571,6 @@ function ProfileSkeleton() {
                   key={index}
                   className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
                 >
-
                   <div className="h-5 w-1/3 rounded bg-slate-200" />
 
                   <div className="h-3 w-full rounded bg-slate-100" />
@@ -2331,7 +2578,6 @@ function ProfileSkeleton() {
                   <div className="h-3 w-4/5 rounded bg-slate-100" />
 
                   <div className="h-3 w-3/5 rounded bg-slate-100" />
-
                 </div>
               )
             )}

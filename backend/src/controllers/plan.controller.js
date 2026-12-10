@@ -1,94 +1,212 @@
-import PlanService from "../services/plan.service.js";
+import * as PlanService from "../services/plan.service.js";
 
-const createPlan = async (req, res) => {
+// ============================================
+// ERROR HANDLER
+// ============================================
+
+const handleError = (res, error) => {
+  const statusCode = error.statusCode || 500;
+
+  if (statusCode >= 500) {
+    console.error("Plan Controller Error:", error);
+  }
+
+  return res.status(statusCode).json({
+    success: false,
+    message:
+      statusCode >= 500
+        ? "Internal server error"
+        : error.message,
+  });
+};
+
+// ============================================
+// CREATE PLAN — ADMIN
+// ============================================
+
+export const createPlan = async (req, res) => {
   try {
     const plan = await PlanService.createPlan(req.body);
 
     return res.status(201).json({
       success: true,
-      message: "Subscription plan created successfully",
-      data: { plan },
+      message: "Plan created successfully",
+      data: {
+        plan,
+      },
     });
-  } catch (error) {
-    console.error("Create Plan Error:", error.message);
 
-    return res.status(error.statusCode || 500).json({
-      success: false,
-      message:
-        error.statusCode && error.statusCode < 500
-          ? error.message
-          : "Unable to create subscription plan",
-    });
+  } catch (error) {
+    return handleError(res, error);
   }
 };
 
-const getAllPlans = async (req, res) => {
+// ============================================
+// GET ACTIVE PLANS — PUBLIC / CUSTOMER
+// ============================================
+
+export const getActivePlans = async (req, res) => {
   try {
-    const result = await PlanService.getAllPlans(req.planFilters);
+    const plans = await PlanService.getActivePlans();
 
     return res.status(200).json({
       success: true,
-      message: "Subscription plans fetched successfully",
-      data: result.plans,
-      pagination: result.pagination,
+      message: "Active plans fetched successfully",
+      data: {
+        plans,
+      },
     });
-  } catch (error) {
-    console.error("Get All Plans Error:", error.message);
 
-    return res.status(500).json({
-      success: false,
-      message: "Unable to fetch subscription plans",
-    });
+  } catch (error) {
+    return handleError(res, error);
   }
 };
 
-const getPlanById = async (req, res) => {
+// ============================================
+// GET ACTIVE PLAN BY ID — PUBLIC / CUSTOMER
+// ============================================
+
+export const getPlanById = async (req, res) => {
   try {
-    const plan = await PlanService.getPlanById(req.params.id);
+    const planId = req.validatedParams.id;
+
+    const plan = await PlanService.getPlanById(planId);
 
     return res.status(200).json({
       success: true,
-      message: "Subscription plan fetched successfully",
-      data: { plan },
+      message: "Plan fetched successfully",
+      data: {
+        plan,
+      },
     });
-  } catch (error) {
-    console.error("Get Plan Error:", error.message);
 
-    return res.status(error.statusCode || 500).json({
-      success: false,
-      message:
-        error.statusCode && error.statusCode < 500
-          ? error.message
-          : "Unable to fetch subscription plan",
-    });
+  } catch (error) {
+    return handleError(res, error);
   }
 };
 
-const updatePlan = async (req, res) => {
+// ============================================
+// GET ALL PLANS — ADMIN
+// ============================================
+
+export const getAllPlans = async (req, res) => {
   try {
-    const plan = await PlanService.updatePlan(req.params.id, req.body);
+    const query = req.validatedQuery;
+
+    const result = await PlanService.getAllPlans(query);
 
     return res.status(200).json({
       success: true,
-      message: "Subscription plan updated successfully",
-      data: { plan },
+      message: "Plans fetched successfully",
+      data: {
+        plans: result.plans,
+        pagination: result.pagination,
+      },
     });
-  } catch (error) {
-    console.error("Update Plan Error:", error.message);
 
-    return res.status(error.statusCode || 500).json({
-      success: false,
-      message:
-        error.statusCode && error.statusCode < 500
-          ? error.message
-          : "Unable to update subscription plan",
-    });
+  } catch (error) {
+    return handleError(res, error);
   }
 };
 
-export default {
-  createPlan,
-  getAllPlans,
-  getPlanById,
-  updatePlan,
+// ============================================
+// GET PLAN BY ID — ADMIN
+// ============================================
+
+export const getAdminPlanById = async (req, res) => {
+  try {
+    const planId = req.validatedParams.id;
+
+    const plan = await PlanService.getAdminPlanById(
+      planId
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Plan details fetched successfully",
+      data: {
+        plan,
+      },
+    });
+
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// ============================================
+// UPDATE PLAN — ADMIN
+// ============================================
+
+export const updatePlan = async (req, res) => {
+  try {
+    const planId = req.validatedParams.id;
+
+    const plan = await PlanService.updatePlan(
+      planId,
+      req.body
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Plan updated successfully",
+      data: {
+        plan,
+      },
+    });
+
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// ============================================
+// ACTIVATE / DEACTIVATE PLAN — ADMIN
+// ============================================
+
+export const updatePlanStatus = async (req, res) => {
+  try {
+    const planId = req.validatedParams.id;
+
+    const { isActive } = req.body;
+
+    const plan = await PlanService.updatePlanStatus(
+      planId,
+      isActive
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: isActive
+        ? "Plan activated successfully"
+        : "Plan deactivated successfully",
+      data: {
+        plan,
+      },
+    });
+
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// ============================================
+// DELETE PLAN — ADMIN
+// ============================================
+
+export const deletePlan = async (req, res) => {
+  try {
+    const planId = req.validatedParams.id;
+
+    const result = await PlanService.deletePlan(planId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Plan deleted successfully",
+      data: result,
+    });
+
+  } catch (error) {
+    return handleError(res, error);
+  }
 };

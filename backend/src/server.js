@@ -18,6 +18,10 @@ import {
   completeExpiredMeetups,
 } from "./services/booking.service.js";
 
+import {
+  expireSubscriptions,
+} from "./services/subscription.service.js";
+
 // ============================================
 // SERVER CONFIGURATION
 // ============================================
@@ -149,6 +153,51 @@ const meetupMonitor = setInterval(
 meetupMonitor.unref?.();
 
 // ============================================
+// AUTOMATIC SUBSCRIPTION EXPIRY MONITOR
+// ============================================
+
+let subscriptionMonitorRunning = false;
+
+const runSubscriptionMonitor = async () => {
+  // Prevent overlapping database requests
+
+  if (subscriptionMonitorRunning) {
+    return;
+  }
+
+  subscriptionMonitorRunning = true;
+
+  try {
+    const result =
+      await expireSubscriptions();
+
+    if (result.expiredCount > 0) {
+      console.log(
+        `Automatically expired ${result.expiredCount} subscription(s)`
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Subscription Monitor Error:",
+      error.message
+    );
+  } finally {
+    subscriptionMonitorRunning = false;
+  }
+};
+
+// ============================================
+// CHECK SUBSCRIPTIONS EVERY 60 SECONDS
+// ============================================
+
+const subscriptionMonitor = setInterval(
+  runSubscriptionMonitor,
+  60000
+);
+
+subscriptionMonitor.unref?.();
+
+// ============================================
 // SERVER CLEANUP
 // ============================================
 
@@ -161,9 +210,15 @@ server.on("close", () => {
 
   clearInterval(meetupMonitor);
 
+  // Stop subscription monitor
+
+  clearInterval(subscriptionMonitor);
+
   console.log("Call monitor stopped");
 
   console.log("Meetup monitor stopped");
+
+  console.log("Subscription monitor stopped");
 });
 
 // ============================================
@@ -183,8 +238,17 @@ server.listen(PORT, () => {
     "Meetup monitor started"
   );
 
+  console.log(
+    "Subscription monitor started"
+  );
+
   // Complete overdue meetups immediately
   // after server starts or restarts.
 
   void runMeetupMonitor();
+
+  // Expire overdue subscriptions immediately
+  // after server starts or restarts.
+
+  void runSubscriptionMonitor();
 });

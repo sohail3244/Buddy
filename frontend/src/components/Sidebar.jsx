@@ -50,6 +50,11 @@ const navigation = [
         icon: Heart,
       },
       {
+        name: "Plans",
+        href: "/dashboard/plans",
+        icon: Heart,
+      },
+      {
         name: "Registration Payments",
         href: "/dashboard/registration-payments",
         icon: Heart,

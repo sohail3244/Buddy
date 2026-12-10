@@ -26,6 +26,7 @@ import {
   Sparkles,
   AlertCircle,
   LogOut,
+  Crown,
 } from "lucide-react";
 
 import { useAuth } from "@/hooks/useAuth";
@@ -1217,19 +1218,19 @@ export default function ProfilePage() {
             </div>
 
             <Link
-              href="/buddy/settings"
+              href="/buddy/my-subscription"
               className="flex items-center justify-between px-5 py-4 transition hover:bg-slate-50"
             >
 
               <div className="flex items-center gap-3">
 
-                <Settings
+                <Crown
                   size={19}
                   className="text-slate-500"
                 />
 
                 <span className="text-sm font-medium text-slate-700">
-                  Settings
+                  My Subscription
                 </span>
 
               </div>

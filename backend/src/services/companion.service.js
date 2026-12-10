@@ -59,9 +59,39 @@ const checkCustomer = async (userId) => {
   return user;
 };
 
+// Check active subscription
+const checkActiveSubscription = async (userId) => {
+  const subscription = await prisma.subscription.findFirst({
+    where: {
+      userId,
+      status: "ACTIVE",
+      expiresAt: {
+        gt: new Date(),
+      },
+    },
+    select: {
+      id: true,
+      status: true,
+      expiresAt: true,
+    },
+  });
+
+  if (!subscription) {
+    throw createError(
+      "Active subscription required. Please purchase a subscription plan to create a companion profile.",
+      403
+    );
+  }
+
+  return subscription;
+};
+
 // Create companion profile
 export const createCompanionProfile = async (userId, data) => {
   await checkCustomer(userId);
+
+  // Check active subscription
+  await checkActiveSubscription(userId);
 
   const existingProfile = await prisma.companionProfile.findUnique({
     where: { userId },
@@ -140,6 +170,9 @@ export const updateCompanionProfile = async (userId, data) => {
 // Submit companion profile for admin approval
 export const submitCompanionProfile = async (userId) => {
   await checkCustomer(userId);
+
+  // Check active subscription
+  await checkActiveSubscription(userId);
 
   const profile = await prisma.companionProfile.findUnique({
     where: { userId },
@@ -333,11 +366,11 @@ export const updateCompanionProfileStatus = async (
   const { status, rejectionReason } = data;
 
   if (
-  ["REJECTED", "SUSPENDED"].includes(status) &&
-  !rejectionReason?.trim()
-) {
-  throw createError("Rejection reason is required", 400);
-}
+    ["REJECTED", "SUSPENDED"].includes(status) &&
+    !rejectionReason?.trim()
+  ) {
+    throw createError("Rejection reason is required", 400);
+  }
 
   if (profile.status === "PENDING") {
     if (!["APPROVED", "REJECTED"].includes(status)) {
@@ -600,16 +633,16 @@ export const getPublicCompanionFilters = async () => {
   });
 
   return {
-  genders: uniqueValues(
-    profiles.map((profile) => profile.user?.gender)
-  ),
-  states: uniqueValues(
-    profiles.map((profile) => profile.user?.state)
-  ),
-  cities: uniqueValues(
-    profiles.map((profile) => profile.user?.city)
-  ),
-  activities: uniqueValues(activities),
-  languages: uniqueValues(languages),
-};
+    genders: uniqueValues(
+      profiles.map((profile) => profile.user?.gender)
+    ),
+    states: uniqueValues(
+      profiles.map((profile) => profile.user?.state)
+    ),
+    cities: uniqueValues(
+      profiles.map((profile) => profile.user?.city)
+    ),
+    activities: uniqueValues(activities),
+    languages: uniqueValues(languages),
+  };
 };

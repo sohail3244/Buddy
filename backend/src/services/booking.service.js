@@ -1,5 +1,6 @@
 import { prisma } from "../config/db.js";
 import { randomInt } from "node:crypto";
+import { consumeBookingUsage } from "./subscription.service.js";
 
 // ============================================
 // CONFIGURATION
@@ -135,7 +136,7 @@ const checkBookingConflict = async (
 
   const requestedEnd = new Date(
     requestedStart.getTime() +
-      durationMinutes * 60 * 1000
+    durationMinutes * 60 * 1000
   );
 
   const existingBookings =
@@ -194,7 +195,7 @@ const checkBookingConflict = async (
 
         existingEnd = new Date(
           existingStart.getTime() +
-            booking.durationMinutes * 60 * 1000
+          booking.durationMinutes * 60 * 1000
         );
       }
 
@@ -209,7 +210,7 @@ const checkBookingConflict = async (
 };
 
 // ============================================
-// CREATE BOOKING
+// CREATE BOOKING WITH SUBSCRIPTION VALIDATION
 // ============================================
 
 export const createBooking = async (
@@ -217,6 +218,10 @@ export const createBooking = async (
   data
 ) => {
   const { latitude, longitude } = data;
+
+  // ==========================================
+  // VALIDATE GEO LOCATION
+  // ==========================================
 
   const hasLocation =
     latitude != null || longitude != null;
@@ -240,108 +245,228 @@ export const createBooking = async (
     );
   }
 
-  const companionProfile =
-    await prisma.companionProfile.findFirst({
-      where: {
-        id: data.companionProfileId,
-        status: "APPROVED",
+  // ==========================================
+  // DATABASE TRANSACTION
+  // ==========================================
+
+  try {
+    const booking = await prisma.$transaction(
+      async (tx) => {
+
+        // ====================================
+        // CHECK ACTIVE SUBSCRIPTION
+        // ====================================
+
+        const subscription =
+          await tx.subscription.findFirst({
+            where: {
+              userId: customerId,
+
+              status: "ACTIVE",
+
+              expiresAt: {
+                gt: new Date(),
+              },
+            },
+
+            orderBy: {
+              createdAt: "desc",
+            },
+          });
+
+        if (!subscription) {
+          throw createError(
+            "Active subscription required. Please purchase a subscription plan to create a booking.",
+            403
+          );
+        }
+
+        // ====================================
+        // CHECK BOOKING LIMIT
+        // ====================================
+
+        if (
+          subscription.bookingLimit !== null &&
+          subscription.usedBookings >=
+          subscription.bookingLimit
+        ) {
+          throw createError(
+            "Your subscription booking limit has been reached.",
+            403
+          );
+        }
+
+        // ====================================
+        // CHECK APPROVED COMPANION PROFILE
+        // ====================================
+
+        const companionProfile =
+          await tx.companionProfile.findFirst({
+            where: {
+              id: data.companionProfileId,
+
+              status: "APPROVED",
+            },
+
+            select: {
+              id: true,
+              userId: true,
+              hourlyRate: true,
+              status: true,
+            },
+          });
+
+        if (!companionProfile) {
+          throw createError(
+            "Approved companion profile not found",
+            404
+          );
+        }
+
+        // ====================================
+        // PREVENT SELF BOOKING
+        // ====================================
+
+        if (
+          companionProfile.userId === customerId
+        ) {
+          throw createError(
+            "You cannot book your own companion profile",
+            400
+          );
+        }
+
+        // ====================================
+        // VALIDATE BOOKING DATE AND TIME
+        // ====================================
+
+        const startsAt = new Date(
+          data.startsAt
+        );
+
+        if (
+          Number.isNaN(startsAt.getTime()) ||
+          startsAt <= new Date()
+        ) {
+          throw createError(
+            "Booking date and time must be in the future",
+            400
+          );
+        }
+
+        // ====================================
+        // CHECK BOOKING CONFLICT
+        // ====================================
+
+        const hasConflict =
+          await checkBookingConflict(
+            companionProfile.id,
+            startsAt,
+            data.durationMinutes,
+            null,
+            tx
+          );
+
+        if (hasConflict) {
+          throw createError(
+            "This companion already has a booking during the selected time",
+            409
+          );
+        }
+
+        // ====================================
+        // CALCULATE BOOKING AMOUNT
+        // ====================================
+
+        const hourlyRate = Number(
+          companionProfile.hourlyRate
+        );
+
+        const totalAmount =
+          calculateTotalAmount(
+            hourlyRate,
+            data.durationMinutes
+          );
+
+        // ====================================
+        // CONSUME SUBSCRIPTION BOOKING LIMIT
+        // ====================================
+
+        await consumeBookingUsage(
+          customerId,
+          tx
+        );
+
+        // ====================================
+        // CREATE BOOKING
+        // ====================================
+
+        const newBooking =
+          await tx.booking.create({
+            data: {
+              customerId,
+
+              companionProfileId:
+                companionProfile.id,
+
+              startsAt,
+
+              durationMinutes:
+                data.durationMinutes,
+
+              hourlyRate,
+
+              totalAmount,
+
+              currency: "INR",
+
+              meetingLocation:
+                data.meetingLocation,
+
+              customerNote:
+                data.customerNote || null,
+
+              latitude:
+                data.latitude ?? null,
+
+              longitude:
+                data.longitude ?? null,
+
+              status: "PENDING",
+            },
+
+            include: bookingInclude,
+          });
+
+        return newBooking;
       },
 
-      select: {
-        id: true,
-        userId: true,
-        hourlyRate: true,
-        status: true,
-      },
-    });
-
-  if (!companionProfile) {
-    throw createError(
-      "Approved companion profile not found",
-      404
+      {
+        isolationLevel: "Serializable",
+      }
     );
+
+    // ========================================
+    // RETURN SAFE BOOKING RESPONSE
+    // ========================================
+
+    return formatBooking(
+      booking,
+      customerId
+    );
+
+  } catch (error) {
+    // Handle concurrent database transactions
+
+    if (error.code === "P2034") {
+      throw createError(
+        "Another booking request is being processed. Please try again.",
+        409
+      );
+    }
+
+    throw error;
   }
-
-  if (companionProfile.userId === customerId) {
-    throw createError(
-      "You cannot book your own companion profile",
-      400
-    );
-  }
-
-  const startsAt = new Date(data.startsAt);
-
-  if (
-    Number.isNaN(startsAt.getTime()) ||
-    startsAt <= new Date()
-  ) {
-    throw createError(
-      "Booking date and time must be in the future",
-      400
-    );
-  }
-
-  const hasConflict =
-    await checkBookingConflict(
-      companionProfile.id,
-      startsAt,
-      data.durationMinutes
-    );
-
-  if (hasConflict) {
-    throw createError(
-      "This companion already has a booking during the selected time",
-      409
-    );
-  }
-
-  const hourlyRate = Number(
-    companionProfile.hourlyRate
-  );
-
-  const totalAmount = calculateTotalAmount(
-    hourlyRate,
-    data.durationMinutes
-  );
-
-  const booking = await prisma.booking.create({
-    data: {
-      customerId,
-
-      companionProfileId:
-        companionProfile.id,
-
-      startsAt,
-
-      durationMinutes:
-        data.durationMinutes,
-
-      hourlyRate,
-      totalAmount,
-      currency: "INR",
-
-      meetingLocation:
-        data.meetingLocation,
-
-      customerNote:
-        data.customerNote || null,
-
-      latitude:
-        data.latitude ?? null,
-
-      longitude:
-        data.longitude ?? null,
-
-      status: "PENDING",
-    },
-
-    include: bookingInclude,
-  });
-
-  return formatBooking(
-    booking,
-    customerId
-  );
 };
 
 // ============================================
@@ -837,9 +962,9 @@ export const startMeetup = async (
 
         const meetupEndsAt = new Date(
           meetupStartedAt.getTime() +
-            booking.durationMinutes *
-              60 *
-              1000
+          booking.durationMinutes *
+          60 *
+          1000
         );
 
         // Check conflict with other bookings

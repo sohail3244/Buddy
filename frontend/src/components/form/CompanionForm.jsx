@@ -1,9 +1,10 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import apiClient from "@/lib/apiClient";
 
 import {
   useCreateCompanionProfile,
@@ -35,6 +36,7 @@ import {
   AlertCircle,
   Save,
   RefreshCw,
+  Crown,
 } from "lucide-react";
 
 // ============================================
@@ -88,15 +90,19 @@ const getProfileFromResponse = (response) => {
 
 const normalizeProfile = (profile) => ({
   bio: profile?.bio || "",
+
   languages: Array.isArray(profile?.languages)
     ? profile.languages
     : [],
+
   interests: Array.isArray(profile?.interests)
     ? profile.interests
     : [],
+
   activities: Array.isArray(profile?.activities)
     ? profile.activities
     : [],
+
   hourlyRate:
     profile?.hourlyRate !== undefined &&
     profile?.hourlyRate !== null
@@ -109,6 +115,15 @@ const getErrorMessage = (error, fallback) => {
     error?.response?.data?.message ||
     error?.message ||
     fallback
+  );
+};
+
+const isSubscriptionError = (error) => {
+  const message = getErrorMessage(error, "");
+
+  return (
+    error?.response?.status === 403 &&
+    /subscription/i.test(message)
   );
 };
 
@@ -187,6 +202,224 @@ function StatusBadge({ status }) {
 }
 
 // ============================================
+// SUBSCRIPTION REQUIRED POPUP
+// SAME FILE COMPONENT
+// ============================================
+
+function SubscriptionRequiredPopup({
+  isOpen,
+  onClose,
+  onSelectPlans,
+}) {
+  const dialogRef = useRef(null);
+  const closeButtonRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const previousOverflow =
+      document.body.style.overflow;
+
+    const previousFocus = document.activeElement;
+
+    document.body.style.overflow = "hidden";
+
+    closeButtonRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+
+      // Keep keyboard focus inside the popup
+      if (event.key === "Tab") {
+        const focusableElements =
+          dialogRef.current?.querySelectorAll(
+            'button:not([disabled]), a[href], input:not([disabled]), [tabindex="0"]'
+          );
+
+        if (!focusableElements?.length) return;
+
+        const firstElement = focusableElements[0];
+
+        const lastElement =
+          focusableElements[
+            focusableElements.length - 1
+          ];
+
+        if (
+          event.shiftKey &&
+          document.activeElement === firstElement
+        ) {
+          event.preventDefault();
+          lastElement.focus();
+        } else if (
+          !event.shiftKey &&
+          document.activeElement === lastElement
+        ) {
+          event.preventDefault();
+          firstElement.focus();
+        }
+      }
+    };
+
+    window.addEventListener(
+      "keydown",
+      handleKeyDown
+    );
+
+    return () => {
+      document.body.style.overflow =
+        previousOverflow;
+
+      window.removeEventListener(
+        "keydown",
+        handleKeyDown
+      );
+
+      previousFocus?.focus?.();
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-99999 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-sm sm:p-5"
+      onClick={onClose}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="subscription-popup-title"
+        aria-describedby="subscription-popup-description"
+        onClick={(e) => e.stopPropagation()}
+        className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-8"
+      >
+        {/* Close Button */}
+
+        <button
+          ref={closeButtonRef}
+          type="button"
+          onClick={onClose}
+          aria-label="Close subscription popup"
+          className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-900"
+        >
+          <X size={19} />
+        </button>
+
+        {/* Crown Icon */}
+
+        <div className="relative mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-linear-to-br from-amber-100 to-orange-100 sm:h-24 sm:w-24">
+          <Crown
+            size={42}
+            className="text-amber-600"
+          />
+
+          <div className="absolute -right-1 -top-1 flex h-7 w-7 items-center justify-center rounded-full bg-amber-500 text-white shadow-md">
+            <Sparkles size={15} />
+          </div>
+        </div>
+
+        {/* Popup Heading */}
+
+        <div className="text-center">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-100 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700">
+            <Crown size={13} />
+
+            Subscription Required
+          </span>
+
+          <h2
+            id="subscription-popup-title"
+            className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl"
+          >
+            Unlock Companion Access
+          </h2>
+
+          <p
+            id="subscription-popup-description"
+            className="mt-3 text-sm leading-6 text-slate-500"
+          >
+            You need an active subscription plan to
+            create your companion profile and submit
+            it for admin approval.
+          </p>
+        </div>
+
+        {/* Subscription Benefits */}
+
+        <div className="mt-6 space-y-4 rounded-2xl border border-slate-100 bg-slate-50 p-4 sm:p-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
+              <CheckCircle2 size={19} />
+            </div>
+
+            <span className="text-sm font-medium text-slate-700">
+              Create your companion profile
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-600">
+              <ShieldCheck size={19} />
+            </div>
+
+            <span className="text-sm font-medium text-slate-700">
+              Submit your profile for approval
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-600">
+              <Sparkles size={19} />
+            </div>
+
+            <span className="text-sm font-medium text-slate-700">
+              Unlock your subscription benefits
+            </span>
+          </div>
+        </div>
+
+        {/* Select Plans Button */}
+
+        <button
+          type="button"
+          onClick={onSelectPlans}
+          className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-indigo-600 px-5 py-4 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98]"
+        >
+          <Crown size={19} />
+
+          Select Plans
+
+          <ArrowRight size={18} />
+        </button>
+
+        {/* Maybe Later Button */}
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-3 w-full rounded-xl px-5 py-3 text-sm font-semibold text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+        >
+          Maybe Later
+        </button>
+
+        {/* Footer */}
+
+        <div className="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+          <ShieldCheck size={14} />
+
+          Secure subscription access
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================
 // MAIN COMPONENT
 // ============================================
 
@@ -194,6 +427,7 @@ export default function CompanionForm() {
   const router = useRouter();
 
   // React Query hooks
+
   const {
     data: profileResponse,
     isLoading: isProfileLoading,
@@ -201,30 +435,71 @@ export default function CompanionForm() {
     refetch: refetchProfile,
   } = useMyCompanionProfile();
 
-  const createProfile = useCreateCompanionProfile();
-  const updateProfile = useUpdateCompanionProfile();
-  const submitProfile = useSubmitCompanionProfile();
+  const createProfile =
+    useCreateCompanionProfile();
+
+  const updateProfile =
+    useUpdateCompanionProfile();
+
+  const submitProfile =
+    useSubmitCompanionProfile();
 
   // Form state
-  const [formData, setFormData] = useState(DEFAULT_FORM);
 
-  const [languageInput, setLanguageInput] = useState("");
-  const [interestInput, setInterestInput] = useState("");
+  const [formData, setFormData] =
+    useState(DEFAULT_FORM);
+
+  const [languageInput, setLanguageInput] =
+    useState("");
+
+  const [interestInput, setInterestInput] =
+    useState("");
 
   // UI state
-  const [showPreview, setShowPreview] = useState(false);
-  const [isInitialized, setIsInitialized] = useState(false);
+
+  const [showPreview, setShowPreview] =
+    useState(false);
+
+  const [isInitialized, setIsInitialized] =
+    useState(false);
+
+  // Subscription state
+
+  const [
+    showSubscriptionPopup,
+    setShowSubscriptionPopup,
+  ] = useState(false);
+
+  const [
+    isCheckingSubscription,
+    setIsCheckingSubscription,
+  ] = useState(false);
+
+  // Prevent duplicate requests
+
+  const actionLockRef = useRef(false);
 
   // Saved profile state
-  const [profileStatus, setProfileStatus] = useState(null);
-  const [hasExistingProfile, setHasExistingProfile] = useState(false);
+
+  const [profileStatus, setProfileStatus] =
+    useState(null);
+
+  const [
+    hasExistingProfile,
+    setHasExistingProfile,
+  ] = useState(false);
 
   const isSaving =
-    createProfile.isPending || updateProfile.isPending;
+    createProfile.isPending ||
+    updateProfile.isPending;
 
-  const isSubmitting = submitProfile.isPending;
+  const isSubmitting =
+    submitProfile.isPending;
 
-  const isBusy = isSaving || isSubmitting;
+  const isBusy =
+    isSaving ||
+    isSubmitting ||
+    isCheckingSubscription;
 
   // ============================================
   // LOAD EXISTING PROFILE
@@ -233,28 +508,92 @@ export default function CompanionForm() {
   useEffect(() => {
     if (isProfileLoading || isInitialized) return;
 
-    const profile = getProfileFromResponse(profileResponse);
+    const profile =
+      getProfileFromResponse(profileResponse);
 
     if (profile) {
       const status = profile.status || "DRAFT";
 
       setFormData(normalizeProfile(profile));
+
       setProfileStatus(status);
+
       setHasExistingProfile(true);
 
-      if (["DRAFT", "REJECTED"].includes(status)) {
+      if (
+        ["DRAFT", "REJECTED"].includes(status)
+      ) {
         setShowPreview(false);
       } else {
         setShowPreview(true);
       }
     } else {
       setFormData(DEFAULT_FORM);
+
       setProfileStatus(null);
+
       setHasExistingProfile(false);
     }
 
     setIsInitialized(true);
-  }, [profileResponse, isProfileLoading, isInitialized]);
+  }, [
+    profileResponse,
+    isProfileLoading,
+    isInitialized,
+  ]);
+
+  // ============================================
+  // CHECK ACTIVE SUBSCRIPTION
+  // ============================================
+
+  const checkActiveSubscription = async () => {
+    setIsCheckingSubscription(true);
+
+    try {
+      const response = await apiClient.get(
+        "/subscriptions/my-plan"
+      );
+
+      const result = response?.data?.data;
+
+      // No active subscription
+
+      if (
+        result?.hasActiveSubscription === false
+      ) {
+        setShowSubscriptionPopup(true);
+
+        return false;
+      }
+
+      // Unexpected API response
+
+      if (
+        result?.hasActiveSubscription !== true
+      ) {
+        toast.error(
+          "Unable to verify your subscription."
+        );
+
+        return false;
+      }
+
+      // Active subscription available
+
+      return true;
+    } catch (error) {
+      toast.error(
+        getErrorMessage(
+          error,
+          "Unable to check subscription. Please try again."
+        )
+      );
+
+      return false;
+    } finally {
+      setIsCheckingSubscription(false);
+    }
+  };
 
   // ============================================
   // FIELD HANDLERS
@@ -274,7 +613,8 @@ export default function CompanionForm() {
 
     const exists = formData[field].some(
       (item) =>
-        item.toLowerCase() === trimmedValue.toLowerCase()
+        item.toLowerCase() ===
+        trimmedValue.toLowerCase()
     );
 
     if (exists) return;
@@ -288,12 +628,15 @@ export default function CompanionForm() {
   const removeItem = (field, index) => {
     updateField(
       field,
-      formData[field].filter((_, i) => i !== index)
+      formData[field].filter(
+        (_, i) => i !== index
+      )
     );
   };
 
   const toggleActivity = (activity) => {
-    const exists = formData.activities.includes(activity);
+    const exists =
+      formData.activities.includes(activity);
 
     updateField(
       "activities",
@@ -311,35 +654,67 @@ export default function CompanionForm() {
 
   const validateForm = () => {
     if (formData.bio.trim().length < 30) {
-      toast.error("Bio must contain at least 30 characters.");
+      toast.error(
+        "Bio must contain at least 30 characters."
+      );
+
       return false;
     }
 
     if (formData.bio.length > 500) {
-      toast.error("Bio cannot exceed 500 characters.");
+      toast.error(
+        "Bio cannot exceed 500 characters."
+      );
+
       return false;
     }
 
     if (formData.activities.length === 0) {
-      toast.error("Please select at least one activity.");
+      toast.error(
+        "Please select at least one activity."
+      );
+
       return false;
     }
 
     if (!formData.languages.length) {
-      toast.error("Please add at least one language.");
+      toast.error(
+        "Please add at least one language."
+      );
+
       return false;
     }
 
     if (!formData.interests.length) {
-      toast.error("Please add at least one interest.");
+      toast.error(
+        "Please add at least one interest."
+      );
+
       return false;
     }
 
     if (
-      !Number.isFinite(Number(formData.hourlyRate)) ||
+      !Number.isFinite(
+        Number(formData.hourlyRate)
+      ) ||
       Number(formData.hourlyRate) <= 0
     ) {
-      toast.error("Please enter a valid hourly rate.");
+      toast.error(
+        "Please enter a valid hourly rate."
+      );
+
+      return false;
+    }
+
+    if (
+      !Number.isInteger(
+        Number(formData.hourlyRate)
+      )
+    ) {
+      toast.error(
+        "Please enter an hourly rate in whole rupees."
+      );
+
       return false;
     }
 
@@ -353,36 +728,68 @@ export default function CompanionForm() {
   const handleSaveDraft = async (e) => {
     e.preventDefault();
 
-    if (!validateForm()) return;
+    if (isBusy || actionLockRef.current) return;
 
-    if (
-      profileStatus &&
-      !["DRAFT", "REJECTED"].includes(profileStatus)
-    ) {
-      toast.error("This profile cannot be edited in its current status.");
-      return;
-    }
+    actionLockRef.current = true;
 
-    const payload = {
-      bio: formData.bio.trim(),
-      languages: formData.languages,
-      interests: formData.interests,
-      activities: formData.activities,
-      hourlyRate: Number(formData.hourlyRate),
-    };
-
-    const toastId = toast.loading("Saving your draft...");
+    let toastId;
 
     try {
+      // Check subscription only for new profiles.
+      // Existing draft updates remain allowed.
+
+      if (!hasExistingProfile) {
+        const hasSubscription =
+          await checkActiveSubscription();
+
+        if (!hasSubscription) return;
+      }
+
+      // Validate form after subscription check
+
+      if (!validateForm()) return;
+
+      if (
+        profileStatus &&
+        !["DRAFT", "REJECTED"].includes(
+          profileStatus
+        )
+      ) {
+        toast.error(
+          "This profile cannot be edited in its current status."
+        );
+
+        return;
+      }
+
+      const payload = {
+        bio: formData.bio.trim(),
+
+        languages: formData.languages,
+
+        interests: formData.interests,
+
+        activities: formData.activities,
+
+        hourlyRate: Number(formData.hourlyRate),
+      };
+
+      toastId = toast.loading(
+        "Saving your draft..."
+      );
+
       let response;
 
       if (hasExistingProfile) {
-        response = await updateProfile.mutateAsync(payload);
+        response =
+          await updateProfile.mutateAsync(payload);
       } else {
-        response = await createProfile.mutateAsync(payload);
+        response =
+          await createProfile.mutateAsync(payload);
       }
 
-      const saved = getProfileFromResponse(response);
+      const saved =
+        getProfileFromResponse(response);
 
       if (saved?.status) {
         setProfileStatus(saved.status);
@@ -391,20 +798,41 @@ export default function CompanionForm() {
       }
 
       setHasExistingProfile(true);
-      toast.success("Your profile has been saved as a draft.", {
-        id: toastId,
-      });
+
+      toast.success(
+        "Your profile has been saved as a draft.",
+        {
+          id: toastId,
+        }
+      );
+
       setShowPreview(true);
 
       await refetchProfile();
     } catch (err) {
+      // Backend subscription error handling
+
+      if (isSubscriptionError(err)) {
+        if (toastId) {
+          toast.dismiss(toastId);
+        }
+
+        setShowSubscriptionPopup(true);
+
+        return;
+      }
+
       toast.error(
         getErrorMessage(
           err,
           "Unable to save your draft. Please try again."
         ),
-        { id: toastId }
+        {
+          id: toastId,
+        }
       );
+    } finally {
+      actionLockRef.current = false;
     }
   };
 
@@ -413,39 +841,97 @@ export default function CompanionForm() {
   // ============================================
 
   const handleFinalSubmit = async () => {
+    if (isBusy || actionLockRef.current) return;
+
     if (!hasExistingProfile) {
-      toast.error("Please save your profile as a draft first.");
+      toast.error(
+        "Please save your profile as a draft first."
+      );
+
       return;
     }
 
-    if (!["DRAFT", "REJECTED"].includes(profileStatus)) {
-      toast.error("Your profile cannot be submitted in its current status.");
+    if (
+      !["DRAFT", "REJECTED"].includes(
+        profileStatus
+      )
+    ) {
+      toast.error(
+        "Your profile cannot be submitted in its current status."
+      );
+
       return;
     }
 
-    const toastId = toast.loading("Submitting your profile...");
+    actionLockRef.current = true;
+
+    let toastId;
 
     try {
-      const response = await submitProfile.mutateAsync();
+      // Check subscription before final submission
+
+      const hasSubscription =
+        await checkActiveSubscription();
+
+      if (!hasSubscription) return;
+
+      toastId = toast.loading(
+        "Submitting your profile..."
+      );
+
+      const response =
+        await submitProfile.mutateAsync();
 
       setProfileStatus("PENDING");
 
       toast.success(
         response?.message ||
           "Your profile has been submitted for admin approval.",
-        { id: toastId }
+        {
+          id: toastId,
+        }
       );
 
       await refetchProfile();
     } catch (err) {
+      // Subscription expired or cancelled
+
+      if (isSubscriptionError(err)) {
+        if (toastId) {
+          toast.dismiss(toastId);
+        }
+
+        setShowSubscriptionPopup(true);
+
+        return;
+      }
+
       toast.error(
         getErrorMessage(
           err,
           "Unable to submit your profile. Please try again."
         ),
-        { id: toastId }
+        {
+          id: toastId,
+        }
       );
+    } finally {
+      actionLockRef.current = false;
     }
+  };
+
+  // ============================================
+  // SUBSCRIPTION POPUP HANDLERS
+  // ============================================
+
+  const handleCloseSubscriptionPopup = () => {
+    setShowSubscriptionPopup(false);
+  };
+
+  const handleSelectPlans = () => {
+    setShowSubscriptionPopup(false);
+
+    router.push("/buddy/my-subscription");
   };
 
   // ============================================
@@ -455,7 +941,10 @@ export default function CompanionForm() {
   const previewData = useMemo(
     () => ({
       ...formData,
-      hourlyRate: Number(formData.hourlyRate || 0),
+
+      hourlyRate: Number(
+        formData.hourlyRate || 0
+      ),
     }),
     [formData]
   );
@@ -497,7 +986,10 @@ export default function CompanionForm() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <div className="flex items-center gap-2">
-            <Eye className="text-blue-600" size={22} />
+            <Eye
+              className="text-blue-600"
+              size={22}
+            />
 
             <h2 className="text-xl font-bold text-slate-900">
               Profile Preview
@@ -509,7 +1001,9 @@ export default function CompanionForm() {
           </p>
         </div>
 
-        <StatusBadge status={profileStatus || "DRAFT"} />
+        <StatusBadge
+          status={profileStatus || "DRAFT"}
+        />
       </div>
 
       <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -527,19 +1021,23 @@ export default function CompanionForm() {
               </h3>
 
               <p className="mt-1 text-sm text-slate-500">
-                Your companion introduction and preferences.
+                Your companion introduction and
+                preferences.
               </p>
             </div>
 
             <div>
               <p className="text-2xl font-extrabold text-blue-600">
                 ₹{previewData.hourlyRate}
+
                 <span className="text-xs font-medium text-slate-400">
                   /hour
                 </span>
               </p>
             </div>
           </div>
+
+          {/* About Me */}
 
           <div className="mt-7">
             <h4 className="font-bold text-slate-900">
@@ -551,22 +1049,28 @@ export default function CompanionForm() {
             </p>
           </div>
 
+          {/* Languages */}
+
           <div className="mt-6">
             <h4 className="mb-3 text-sm font-bold text-slate-900">
               Languages
             </h4>
 
             <div className="flex flex-wrap gap-2">
-              {previewData.languages.map((item, index) => (
-                <span
-                  key={`${item}-${index}`}
-                  className="rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700"
-                >
-                  {item}
-                </span>
-              ))}
+              {previewData.languages.map(
+                (item, index) => (
+                  <span
+                    key={`${item}-${index}`}
+                    className="rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700"
+                  >
+                    {item}
+                  </span>
+                )
+              )}
             </div>
           </div>
+
+          {/* Interests */}
 
           <div className="mt-6">
             <h4 className="mb-3 text-sm font-bold text-slate-900">
@@ -574,16 +1078,20 @@ export default function CompanionForm() {
             </h4>
 
             <div className="flex flex-wrap gap-2">
-              {previewData.interests.map((item, index) => (
-                <span
-                  key={`${item}-${index}`}
-                  className="rounded-full bg-pink-50 px-3 py-2 text-xs font-semibold text-pink-700"
-                >
-                  {item}
-                </span>
-              ))}
+              {previewData.interests.map(
+                (item, index) => (
+                  <span
+                    key={`${item}-${index}`}
+                    className="rounded-full bg-pink-50 px-3 py-2 text-xs font-semibold text-pink-700"
+                  >
+                    {item}
+                  </span>
+                )
+              )}
             </div>
           </div>
+
+          {/* Activities */}
 
           <div className="mt-6">
             <h4 className="mb-3 text-sm font-bold text-slate-900">
@@ -591,28 +1099,37 @@ export default function CompanionForm() {
             </h4>
 
             <div className="flex flex-wrap gap-2">
-              {previewData.activities.map((item) => {
-                const activity = ACTIVITY_OPTIONS.find(
-                  (option) => option.value === item
-                );
+              {previewData.activities.map(
+                (item) => {
+                  const activity =
+                    ACTIVITY_OPTIONS.find(
+                      (option) =>
+                        option.value === item
+                    );
 
-                return (
-                  <span
-                    key={item}
-                    className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
-                  >
-                    {activity?.label || item}
-                  </span>
-                );
-              })}
+                  return (
+                    <span
+                      key={item}
+                      className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
+                    >
+                      {activity?.label || item}
+                    </span>
+                  );
+                }
+              )}
             </div>
           </div>
         </div>
       </div>
 
+      {/* Pending Status */}
+
       {profileStatus === "PENDING" && (
         <div className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50 p-5">
-          <Clock className="mt-0.5 shrink-0 text-blue-600" size={22} />
+          <Clock
+            className="mt-0.5 shrink-0 text-blue-600"
+            size={22}
+          />
 
           <div>
             <h4 className="font-bold text-slate-900">
@@ -620,12 +1137,15 @@ export default function CompanionForm() {
             </h4>
 
             <p className="mt-1 text-sm leading-6 text-slate-600">
-              Your companion profile has been submitted and is waiting
-              for admin approval.
+              Your companion profile has been
+              submitted and is waiting for admin
+              approval.
             </p>
           </div>
         </div>
       )}
+
+      {/* Approved Status */}
 
       {profileStatus === "APPROVED" && (
         <div className="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-5">
@@ -640,11 +1160,14 @@ export default function CompanionForm() {
             </h4>
 
             <p className="mt-1 text-sm text-slate-600">
-              Your companion profile has been approved.
+              Your companion profile has been
+              approved.
             </p>
           </div>
         </div>
       )}
+
+      {/* Rejected Status */}
 
       {profileStatus === "REJECTED" && (
         <div className="flex items-start gap-3 rounded-2xl border border-red-100 bg-red-50 p-5">
@@ -659,12 +1182,15 @@ export default function CompanionForm() {
             </h4>
 
             <p className="mt-1 text-sm text-slate-600">
-              Please review your information, make the necessary
-              changes and save your profile again.
+              Please review your information, make
+              the necessary changes and save your
+              profile again.
             </p>
           </div>
         </div>
       )}
+
+      {/* Suspended Status */}
 
       {profileStatus === "SUSPENDED" && (
         <div className="rounded-2xl border border-slate-200 bg-slate-100 p-5">
@@ -673,11 +1199,14 @@ export default function CompanionForm() {
           </h4>
 
           <p className="mt-1 text-sm text-slate-600">
-            Your companion profile is currently suspended.
-            Please contact support for assistance.
+            Your companion profile is currently
+            suspended. Please contact support for
+            assistance.
           </p>
         </div>
       )}
+
+      {/* Submit Profile */}
 
       {!isLocked && (
         <div className="rounded-2xl border border-blue-100 bg-blue-50 p-5">
@@ -693,8 +1222,9 @@ export default function CompanionForm() {
               </h4>
 
               <p className="mt-1 text-sm leading-6 text-slate-600">
-                Your profile will be sent to our admin team for
-                review. Please ensure all information is correct.
+                Your profile will be sent to our
+                admin team for review. Please
+                ensure all information is correct.
               </p>
             </div>
           </div>
@@ -702,29 +1232,47 @@ export default function CompanionForm() {
           <div className="mt-5 flex flex-col gap-3 sm:flex-row">
             <button
               type="button"
+              disabled={isBusy}
               onClick={() => {
                 setShowPreview(false);
               }}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Pencil size={16} />
+
               Edit Profile
             </button>
+
+            {/* Submit for Approval Button */}
 
             <button
               type="button"
               onClick={handleFinalSubmit}
-              disabled={isSubmitting}
+              disabled={isBusy}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isSubmitting ? (
+              {isCheckingSubscription ? (
                 <>
-                  <Loader2 size={18} className="animate-spin" />
+                  <Loader2
+                    size={18}
+                    className="animate-spin"
+                  />
+
+                  Checking Subscription...
+                </>
+              ) : isSubmitting ? (
+                <>
+                  <Loader2
+                    size={18}
+                    className="animate-spin"
+                  />
+
                   Submitting...
                 </>
               ) : (
                 <>
                   Submit for Approval
+
                   <ArrowRight size={18} />
                 </>
               )}
@@ -741,9 +1289,17 @@ export default function CompanionForm() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <div className="mx-auto max-w-4xl px-4 py-6 pb-28 sm:px-6 sm:py-10 md:pb-10">
+      {/* Subscription Required Popup */}
 
+      <SubscriptionRequiredPopup
+        isOpen={showSubscriptionPopup}
+        onClose={handleCloseSubscriptionPopup}
+        onSelectPlans={handleSelectPlans}
+      />
+
+      <div className="mx-auto max-w-4xl px-4 py-6 pb-28 sm:px-6 sm:py-10 md:pb-10">
         {/* Page Heading */}
+
         <div className="mb-7">
           <button
             type="button"
@@ -751,10 +1307,9 @@ export default function CompanionForm() {
             className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-blue-600"
           >
             <ArrowLeft size={17} />
+
             Back
           </button>
-
-          
 
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
@@ -762,15 +1317,20 @@ export default function CompanionForm() {
             </h1>
 
             {profileStatus && (
-              <StatusBadge status={profileStatus} />
+              <StatusBadge
+                status={profileStatus}
+              />
             )}
           </div>
 
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-            Create your companion profile and let people discover
-            you for meaningful, friendly and non-sexual experiences.
+            Create your companion profile and let
+            people discover you for meaningful,
+            friendly and non-sexual experiences.
           </p>
         </div>
+
+        {/* Profile Error */}
 
         {isProfileError && (
           <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -780,16 +1340,25 @@ export default function CompanionForm() {
 
             <button
               type="button"
-              onClick={() => refetchProfile()}
+              onClick={async () => {
+                const result =
+                  await refetchProfile();
+
+                if (result.isSuccess) {
+                  setIsInitialized(false);
+                }
+              }}
               className="inline-flex items-center gap-2 text-sm font-bold text-amber-800"
             >
               <RefreshCw size={15} />
+
               Retry
             </button>
           </div>
         )}
 
         {/* Preview Mode */}
+
         {showPreview ? (
           renderPreview()
         ) : (
@@ -806,12 +1375,15 @@ export default function CompanionForm() {
                 </h2>
 
                 <p className="mt-2 text-sm text-slate-500">
-                  Your profile is currently {profileStatus}.
+                  Your profile is currently{" "}
+                  {profileStatus}.
                 </p>
 
                 <button
                   type="button"
-                  onClick={() => setShowPreview(true)}
+                  onClick={() =>
+                    setShowPreview(true)
+                  }
                   className="mt-5 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white"
                 >
                   View Profile Preview
@@ -819,10 +1391,12 @@ export default function CompanionForm() {
               </div>
             ) : (
               <form
+                noValidate
                 onSubmit={handleSaveDraft}
                 className="space-y-6"
               >
                 {/* Basic Information */}
+
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                   <SectionHeading
                     icon={UserRound}
@@ -834,7 +1408,11 @@ export default function CompanionForm() {
                   <div>
                     <div className="mb-2 flex items-center justify-between">
                       <label className={labelClass}>
-                        Your Bio <span className="text-red-500">*</span>
+                        Your Bio{" "}
+
+                        <span className="text-red-500">
+                          *
+                        </span>
                       </label>
 
                       <span className="text-xs text-slate-400">
@@ -847,7 +1425,10 @@ export default function CompanionForm() {
                       onChange={(e) =>
                         updateField(
                           "bio",
-                          e.target.value.slice(0, 500)
+                          e.target.value.slice(
+                            0,
+                            500
+                          )
                         )
                       }
                       placeholder="Tell people about your personality, hobbies and activities..."
@@ -859,12 +1440,14 @@ export default function CompanionForm() {
                     />
 
                     <p className="mt-2 text-xs text-slate-400">
-                      Minimum 30 characters and maximum 500 characters.
+                      Minimum 30 characters and
+                      maximum 500 characters.
                     </p>
                   </div>
                 </section>
 
                 {/* Languages */}
+
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                   <SectionHeading
                     icon={Languages}
@@ -877,12 +1460,19 @@ export default function CompanionForm() {
                     <input
                       value={languageInput}
                       onChange={(e) =>
-                        setLanguageInput(e.target.value)
+                        setLanguageInput(
+                          e.target.value
+                        )
                       }
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
-                          addItem("languages", languageInput);
+
+                          addItem(
+                            "languages",
+                            languageInput
+                          );
+
                           setLanguageInput("");
                         }
                       }}
@@ -895,7 +1485,11 @@ export default function CompanionForm() {
                       type="button"
                       disabled={isBusy}
                       onClick={() => {
-                        addItem("languages", languageInput);
+                        addItem(
+                          "languages",
+                          languageInput
+                        );
+
                         setLanguageInput("");
                       }}
                       className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
@@ -905,29 +1499,35 @@ export default function CompanionForm() {
                   </div>
 
                   <div className="mt-4 flex flex-wrap gap-2">
-                    {formData.languages.map((item, index) => (
-                      <span
-                        key={`${item}-${index}`}
-                        className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700"
-                      >
-                        {item}
-
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            removeItem("languages", index)
-                          }
-                          aria-label={`Remove ${item}`}
+                    {formData.languages.map(
+                      (item, index) => (
+                        <span
+                          key={`${item}-${index}`}
+                          className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700"
                         >
-                          <X size={14} />
-                        </button>
-                      </span>
-                    ))}
+                          {item}
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              removeItem(
+                                "languages",
+                                index
+                              )
+                            }
+                            aria-label={`Remove ${item}`}
+                          >
+                            <X size={14} />
+                          </button>
+                        </span>
+                      )
+                    )}
                   </div>
                 </section>
 
                 {/* Interests */}
+
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                   <SectionHeading
                     icon={Heart}
@@ -940,12 +1540,19 @@ export default function CompanionForm() {
                     <input
                       value={interestInput}
                       onChange={(e) =>
-                        setInterestInput(e.target.value)
+                        setInterestInput(
+                          e.target.value
+                        )
                       }
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
-                          addItem("interests", interestInput);
+
+                          addItem(
+                            "interests",
+                            interestInput
+                          );
+
                           setInterestInput("");
                         }
                       }}
@@ -958,7 +1565,11 @@ export default function CompanionForm() {
                       type="button"
                       disabled={isBusy}
                       onClick={() => {
-                        addItem("interests", interestInput);
+                        addItem(
+                          "interests",
+                          interestInput
+                        );
+
                         setInterestInput("");
                       }}
                       className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
@@ -968,29 +1579,35 @@ export default function CompanionForm() {
                   </div>
 
                   <div className="mt-4 flex flex-wrap gap-2">
-                    {formData.interests.map((item, index) => (
-                      <span
-                        key={`${item}-${index}`}
-                        className="inline-flex items-center gap-2 rounded-full bg-pink-50 px-3 py-2 text-sm font-medium text-pink-700"
-                      >
-                        {item}
-
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            removeItem("interests", index)
-                          }
-                          aria-label={`Remove ${item}`}
+                    {formData.interests.map(
+                      (item, index) => (
+                        <span
+                          key={`${item}-${index}`}
+                          className="inline-flex items-center gap-2 rounded-full bg-pink-50 px-3 py-2 text-sm font-medium text-pink-700"
                         >
-                          <X size={14} />
-                        </button>
-                      </span>
-                    ))}
+                          {item}
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              removeItem(
+                                "interests",
+                                index
+                              )
+                            }
+                            aria-label={`Remove ${item}`}
+                          >
+                            <X size={14} />
+                          </button>
+                        </span>
+                      )
+                    )}
                   </div>
                 </section>
 
                 {/* Activities */}
+
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                   <SectionHeading
                     icon={Sparkles}
@@ -1000,49 +1617,58 @@ export default function CompanionForm() {
                   />
 
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    {ACTIVITY_OPTIONS.map((activity) => {
-                      const Icon = activity.icon;
+                    {ACTIVITY_OPTIONS.map(
+                      (activity) => {
+                        const Icon =
+                          activity.icon;
 
-                      const selected =
-                        formData.activities.includes(activity.value);
+                        const selected =
+                          formData.activities.includes(
+                            activity.value
+                          );
 
-                      return (
-                        <button
-                          key={activity.value}
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            toggleActivity(activity.value)
-                          }
-                          className={`relative flex flex-col items-center gap-3 rounded-2xl border p-4 transition ${
-                            selected
-                              ? "border-blue-500 bg-blue-50 text-blue-700"
-                              : "border-slate-200 text-slate-500 hover:border-blue-300 hover:bg-slate-50"
-                          }`}
-                        >
-                          {selected && (
-                            <CheckCircle2
-                              size={17}
-                              className="absolute right-2 top-2 text-blue-600"
-                            />
-                          )}
+                        return (
+                          <button
+                            key={activity.value}
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              toggleActivity(
+                                activity.value
+                              )
+                            }
+                            className={`relative flex flex-col items-center gap-3 rounded-2xl border p-4 transition ${
+                              selected
+                                ? "border-blue-500 bg-blue-50 text-blue-700"
+                                : "border-slate-200 text-slate-500 hover:border-blue-300 hover:bg-slate-50"
+                            }`}
+                          >
+                            {selected && (
+                              <CheckCircle2
+                                size={17}
+                                className="absolute right-2 top-2 text-blue-600"
+                              />
+                            )}
 
-                          <Icon size={24} />
+                            <Icon size={24} />
 
-                          <span className="text-xs font-semibold">
-                            {activity.label}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span className="text-xs font-semibold">
+                              {activity.label}
+                            </span>
+                          </button>
+                        );
+                      }
+                    )}
                   </div>
 
                   <p className="mt-4 text-xs text-slate-400">
-                    Selected activities: {formData.activities.length}
+                    Selected activities:{" "}
+                    {formData.activities.length}
                   </p>
                 </section>
 
                 {/* Pricing */}
+
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                   <SectionHeading
                     icon={IndianRupee}
@@ -1053,7 +1679,11 @@ export default function CompanionForm() {
 
                   <div>
                     <label className={labelClass}>
-                      Hourly Rate <span className="text-red-500">*</span>
+                      Hourly Rate{" "}
+
+                      <span className="text-red-500">
+                        *
+                      </span>
                     </label>
 
                     <div className="relative">
@@ -1068,7 +1698,10 @@ export default function CompanionForm() {
                         step="1"
                         value={formData.hourlyRate}
                         onChange={(e) =>
-                          updateField("hourlyRate", e.target.value)
+                          updateField(
+                            "hourlyRate",
+                            e.target.value
+                          )
                         }
                         placeholder="500"
                         className={`${inputClass} pl-11`}
@@ -1078,12 +1711,15 @@ export default function CompanionForm() {
                     </div>
 
                     <p className="mt-2 text-xs text-slate-400">
-                      Your hourly rate will be displayed on your public companion profile.
+                      Your hourly rate will be
+                      displayed on your public
+                      companion profile.
                     </p>
                   </div>
                 </section>
 
                 {/* Community Guidelines */}
+
                 <div className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50 p-4">
                   <ShieldCheck
                     size={22}
@@ -1096,44 +1732,65 @@ export default function CompanionForm() {
                     </h3>
 
                     <p className="mt-1 text-xs leading-5 text-slate-600">
-                      Buddy is a strictly non-sexual companionship
-                      platform. Keep your profile respectful,
-                      authentic and appropriate. All submitted
-                      profiles are reviewed by our admin team.
+                      Buddy is a strictly non-sexual
+                      companionship platform. Keep
+                      your profile respectful,
+                      authentic and appropriate.
+                      All submitted profiles are
+                      reviewed by our admin team.
                     </p>
                   </div>
                 </div>
 
                 {/* Form Actions */}
+
                 <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+                  {/* Cancel Button */}
+
                   <button
                     type="button"
-                    onClick={() => router.push("/buddy")}
+                    onClick={() =>
+                      router.push("/buddy")
+                    }
                     disabled={isBusy}
                     className="rounded-xl border border-slate-200 bg-white px-6 py-3.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
                   >
                     Cancel
                   </button>
 
+                  {/* Save Draft Button */}
+
                   <button
                     type="submit"
                     disabled={isBusy}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-8 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {isSaving ? (
+                    {isCheckingSubscription ? (
                       <>
                         <Loader2
                           size={18}
                           className="animate-spin"
                         />
+
+                        Checking Subscription...
+                      </>
+                    ) : isSaving ? (
+                      <>
+                        <Loader2
+                          size={18}
+                          className="animate-spin"
+                        />
+
                         Saving Draft...
                       </>
                     ) : (
                       <>
                         <Save size={18} />
+
                         {hasExistingProfile
                           ? "Update Draft & Preview"
                           : "Save as Draft & Preview"}
+
                         <ArrowRight size={18} />
                       </>
                     )}
@@ -1145,19 +1802,22 @@ export default function CompanionForm() {
         )}
 
         {/* Draft Notice */}
-        {!showPreview && profileStatus === "DRAFT" && (
-          <div className="mt-6 flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50 p-4">
-            <Clock
-              size={19}
-              className="mt-0.5 shrink-0 text-amber-600"
-            />
 
-            <p className="text-xs leading-5 text-amber-800">
-              Your profile is saved as a draft. Complete your
-              information and save it to review your preview.
-            </p>
-          </div>
-        )}
+        {!showPreview &&
+          profileStatus === "DRAFT" && (
+            <div className="mt-6 flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50 p-4">
+              <Clock
+                size={19}
+                className="mt-0.5 shrink-0 text-amber-600"
+              />
+
+              <p className="text-xs leading-5 text-amber-800">
+                Your profile is saved as a draft.
+                Complete your information and save
+                it to review your preview.
+              </p>
+            </div>
+          )}
       </div>
     </div>
   );

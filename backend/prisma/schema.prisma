@@ -93,6 +93,31 @@ enum CallStatus {
   BUSY
 }
 
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum SubscriptionPaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum CouponDiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+enum CouponUsageStatus {
+  RESERVED
+  REDEEMED
+  RELEASED
+}
+
 model User {
   id            String     @id @default(uuid())
   name          String
@@ -127,6 +152,11 @@ model User {
 
   customerBookings     Booking[]             @relation("CustomerBookings")
   registrationPayments RegistrationPayment[]
+
+  subscriptions        Subscription[]
+  subscriptionPayments SubscriptionPayment[]
+
+  couponUsages CouponUsage[]
 
   outgoingCalls     Call[]             @relation("OutgoingCalls")
   incomingCalls     Call[]             @relation("IncomingCalls")
@@ -415,6 +445,242 @@ model PushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, isActive])
+}
+
+model Plan {
+  id String @id @default(uuid())
+
+  name        String  @unique
+  description String? @db.Text
+
+  price    Decimal @db.Decimal(10, 2)
+  currency String  @default("INR")
+
+  validityDays Int
+
+  bookingLimit Int?
+
+  features Json?
+
+  isActive  Boolean @default(true)
+  isPopular Boolean @default(false)
+
+  sortOrder Int @default(0)
+
+  // Subscription Relations
+  subscriptions Subscription[]
+
+  // Coupon Relations
+  couponPlans CouponPlan[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+model Subscription {
+  id String @id @default(uuid())
+
+  userId String
+  planId String
+
+  // Plan Snapshot
+  planName     String
+  price        Decimal @db.Decimal(10, 2)
+  currency     String  @default("INR")
+  validityDays Int
+
+  // Coupon and Discount Snapshot
+  couponCode     String?  @db.VarChar(50)
+  discountAmount Decimal  @default(0) @db.Decimal(10, 2)
+  finalAmount    Decimal? @db.Decimal(10, 2)
+
+  // Booking Usage
+  bookingLimit Int?
+  usedBookings Int @default(0)
+
+  // Purchased Plan Benefits
+  features Json?
+
+  // Subscription Status
+  status SubscriptionStatus @default(PENDING)
+
+  // Subscription Validity
+  startsAt  DateTime?
+  expiresAt DateTime?
+
+  // Cancellation
+  cancelledAt DateTime?
+
+  // Relations
+  user User @relation(fields: [userId],references: [id],onDelete: Restrict)
+
+  plan Plan @relation(fields: [planId],references: [id],onDelete: Restrict)
+
+  payments SubscriptionPayment[]
+
+  // Coupon Usage
+  couponUsage CouponUsage?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Database Indexes
+  @@index([userId, status])
+  @@index([planId])
+  @@index([status, expiresAt])
+  @@index([couponCode])
+}
+
+model SubscriptionPayment {
+  id String @id @default(uuid())
+
+  userId         String
+  subscriptionId String
+
+  // Payment Amount in Paise
+  amount   Int
+  currency String @default("INR")
+
+  // Razorpay Details
+  razorpayOrderId   String? @unique
+  razorpayPaymentId String? @unique
+  razorpaySignature String? @db.VarChar(500)
+
+  // Payment Status
+  status SubscriptionPaymentStatus @default(PENDING)
+
+  // Payment Timing
+  paidAt DateTime?
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Database Indexes
+  @@index([userId, status])
+  @@index([subscriptionId, status])
+}
+
+model Coupon {
+  id String @id @default(uuid())
+
+  // Coupon Information
+  code        String  @unique @db.VarChar(50)
+  title       String  @db.VarChar(150)
+  description String? @db.Text
+
+  // Discount Configuration
+  discountType  CouponDiscountType
+  discountValue Decimal @db.Decimal(10, 2)
+
+  // Maximum Discount
+  maxDiscountAmount Decimal? @db.Decimal(10, 2)
+
+  // Minimum Purchase Amount
+  minPurchaseAmount Decimal @default(0) @db.Decimal(10, 2)
+
+  // Coupon Usage Limits
+  maxUses        Int?
+  maxUsesPerUser Int @default(1)
+
+  // Coupon Restrictions
+  firstPurchaseOnly Boolean @default(false)
+  applicableToAllPlans Boolean @default(true)
+
+  // Coupon Validity
+  startsAt  DateTime @default(now())
+  expiresAt DateTime?
+
+  // Coupon Status
+  isActive Boolean @default(true)
+
+  // Relations
+  couponPlans CouponPlan[]
+  usages      CouponUsage[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Database Indexes
+  @@index([isActive, startsAt, expiresAt])
+  @@index([createdAt])
+}
+
+model CouponPlan {
+  id String @id @default(uuid())
+
+  couponId String
+  planId   String
+
+  // Relations
+  coupon Coupon @relation(fields: [couponId],references: [id],onDelete: Cascade)
+
+  plan Plan @relation(fields: [planId],references: [id],onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  // Prevent Duplicate Plan Assignment
+  @@unique([couponId, planId])
+
+  // Database Indexes
+  @@index([planId])
+}
+
+model CouponUsage {
+  id String @id @default(uuid())
+
+  couponId       String
+  userId         String
+  subscriptionId String @unique
+
+  // Coupon Snapshot
+  couponCode    String @db.VarChar(50)
+  discountType  CouponDiscountType
+  discountValue Decimal @db.Decimal(10, 2)
+
+  // Price Snapshot
+  originalAmount Decimal @db.Decimal(10, 2)
+  discountAmount Decimal @db.Decimal(10, 2)
+  finalAmount    Decimal @db.Decimal(10, 2)
+
+  currency String @default("INR")
+
+  // Coupon Usage Status
+  status CouponUsageStatus @default(RESERVED)
+
+  // Coupon Usage Timing
+  reservedAt           DateTime  @default(now())
+  reservationExpiresAt DateTime?
+  redeemedAt           DateTime?
+  releasedAt           DateTime?
+
+  releaseReason String? @db.VarChar(500)
+
+  // Relations
+  coupon Coupon @relation(fields: [couponId],references: [id],onDelete: Restrict)
+
+  user User @relation(fields: [userId],references: [id],onDelete: Restrict)
+
+  subscription Subscription @relation(fields: [subscriptionId],references: [id],onDelete: Restrict)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Database Indexes
+  @@index([couponId, status])
+  @@index([couponId, userId, status])
+  @@index([userId, status])
+  @@index([status, reservationExpiresAt])
 }
 
 model RefreshToken {

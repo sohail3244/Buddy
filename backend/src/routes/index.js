@@ -8,6 +8,9 @@ import registrationPaymentRoutes from "./registration-payment.routes.js";
 import locationRoutes from "./location.routes.js";
 import callRoutes from "./call.routes.js";
 import notificationRoutes from "./notification.routes.js";
+import planRoutes from "./plan.routes.js";
+import subscriptionRoutes from "./subscription.routes.js";
+import couponRoutes from "./coupon.routes.js";
 
 
 
@@ -23,6 +26,9 @@ router.use("/registration-payments", registrationPaymentRoutes);
 router.use("/locations", locationRoutes);
 router.use("/calls", callRoutes);
 router.use("/notifications", notificationRoutes);
+router.use("/plans", planRoutes);
+router.use("/subscriptions", subscriptionRoutes);
+router.use("/coupons", couponRoutes);
 
 
 export default router;

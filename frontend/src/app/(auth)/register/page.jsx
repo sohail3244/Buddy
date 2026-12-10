@@ -24,6 +24,13 @@ import {
   Camera,
   ImagePlus,
   X,
+  UploadCloud,
+  Images,
+  Loader2,
+  ArrowLeft,
+  CreditCard,
+  Info,
+  Plus,
 } from "lucide-react";
 
 import {
@@ -36,12 +43,54 @@ import {
   useCreateRegistrationOrder,
   useVerifyRegistrationPayment,
 } from "@/hooks/useRegistrationPayment";
+
 import {
   useIndianCities,
   useIndianStates,
 } from "@/hooks/useLocation";
 
 import { AuroraText } from "@/components/ui/aurora-text";
+
+// ==================== CONSTANTS ====================
+
+const MIN_GALLERY_PHOTOS = 1;
+const MAX_GALLERY_PHOTOS = 5;
+
+const ALLOWED_IMAGE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+
+const INITIAL_FORM_DATA = {
+  firstName: "",
+  lastName: "",
+  email: "",
+  mobileNumber: "",
+  dateOfBirth: "",
+  gender: "",
+  state: "",
+  city: "",
+  latitude: "",
+  longitude: "",
+  password: "",
+  confirmPassword: "",
+  acceptTerms: false,
+};
+
+// ==================== UI CLASSES ====================
+
+const inputClass =
+  "block min-h-12 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-base text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm";
+
+const labelClass =
+  "mb-2 block text-sm font-semibold text-slate-700";
+
+const buttonClass =
+  "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-4 py-3.5 text-center text-sm font-bold text-white shadow-lg shadow-blue-200/50 transition hover:shadow-xl active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60";
+
+const secondaryButtonClass =
+  "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-3 text-center text-sm font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60";
 
 // ==================== ERROR HANDLER ====================
 
@@ -68,43 +117,353 @@ const getErrorMessage = (
   return error?.message || fallback;
 };
 
+// ==================== IMAGE HELPERS ====================
+
+const getFileKey = (file) => {
+  return `${file.name}-${file.size}-${file.lastModified}`;
+};
+
+const isValidImage = (file) => {
+  return Boolean(
+    file && ALLOWED_IMAGE_TYPES.includes(file.type)
+  );
+};
+
+const formatFileSize = (size) => {
+  if (size < 1024) {
+    return `${size} B`;
+  }
+
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+};
+
 // ==================== RAZORPAY SCRIPT ====================
 
-const loadRazorpayScript = () => {
-  return new Promise((resolve) => {
-    if (window.Razorpay) {
-      resolve(true);
-      return;
-    }
+let razorpayScriptPromise = null;
 
+const loadRazorpayScript = () => {
+  if (typeof window === "undefined") {
+    return Promise.resolve(false);
+  }
+
+  if (window.Razorpay) {
+    return Promise.resolve(true);
+  }
+
+  if (razorpayScriptPromise) {
+    return razorpayScriptPromise;
+  }
+
+  razorpayScriptPromise = new Promise((resolve) => {
     const script = document.createElement("script");
 
     script.src =
       "https://checkout.razorpay.com/v1/checkout.js";
 
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
+    script.async = true;
+
+    script.onload = () => {
+      razorpayScriptPromise = null;
+      resolve(Boolean(window.Razorpay));
+    };
+
+    script.onerror = () => {
+      script.remove();
+      razorpayScriptPromise = null;
+      resolve(false);
+    };
 
     document.body.appendChild(script);
   });
+
+  return razorpayScriptPromise;
 };
+
+// ==================== IMAGE PREVIEW ====================
+
+function ImagePreview({
+  file,
+  alt,
+  className = "",
+}) {
+  const [previewUrl, setPreviewUrl] = useState("");
+
+  useEffect(() => {
+    if (!file) {
+      setPreviewUrl("");
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+
+    setPreviewUrl(objectUrl);
+
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [file]);
+
+  if (!previewUrl) {
+    return (
+      <div
+        className={`flex items-center justify-center bg-slate-100 ${className}`}
+      >
+        <Images
+          size={22}
+          className="text-slate-300"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={previewUrl}
+      alt={alt}
+      draggable={false}
+      className={className}
+    />
+  );
+}
+
+// ==================== SECTION HEADER ====================
+
+function SectionHeader({
+  icon: Icon,
+  title,
+  description,
+}) {
+  return (
+    <div className="mb-4 flex items-start gap-3">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+        <Icon size={19} />
+      </div>
+
+      <div className="min-w-0">
+        <h3 className="text-sm font-bold text-slate-900 sm:text-base">
+          {title}
+        </h3>
+
+        {description && (
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            {description}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ==================== FIELD LABEL ====================
+
+function FieldLabel({
+  htmlFor,
+  children,
+  required = true,
+}) {
+  return (
+    <label
+      htmlFor={htmlFor}
+      className={labelClass}
+    >
+      {children}
+
+      {required && (
+        <span className="ml-1 text-red-500">
+          *
+        </span>
+      )}
+    </label>
+  );
+}
+
+// ==================== LOADING SPINNER ====================
+
+function LoadingSpinner() {
+  return (
+    <Loader2
+      size={19}
+      className="shrink-0 animate-spin"
+    />
+  );
+}
+
+// ==================== GALLERY IMAGE CARD ====================
+
+function GalleryImageCard({
+  file,
+  index,
+  onRemove,
+  disabled,
+}) {
+  return (
+    <div className="group relative min-w-0">
+      <div className="relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+        <ImagePreview
+          file={file}
+          alt={`Gallery photo ${index + 1}`}
+          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+        />
+
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-black/50 to-transparent" />
+
+        <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/50 px-2 py-1 text-[10px] font-bold text-white">
+          {index + 1}
+        </span>
+
+        <button
+          type="button"
+          onClick={onRemove}
+          disabled={disabled}
+          aria-label={`Remove gallery photo ${index + 1}`}
+          className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full bg-white text-red-500 shadow-md transition hover:bg-red-500 hover:text-white active:scale-90 disabled:opacity-50"
+        >
+          <X size={17} />
+        </button>
+      </div>
+
+      <p
+        title={file.name}
+        className="mt-1.5 truncate text-[10px] font-medium text-slate-500"
+      >
+        {file.name}
+      </p>
+
+      <p className="text-[10px] text-slate-400">
+        {formatFileSize(file.size)}
+      </p>
+    </div>
+  );
+}
+
+// ==================== REGISTRATION PROGRESS ====================
+
+function RegistrationProgress({
+  currentStep,
+  paymentRequired,
+}) {
+  const steps = [
+    {
+      id: 1,
+      title: "Details",
+      icon: UserRound,
+    },
+    {
+      id: 2,
+      title: "Verify",
+      icon: Mail,
+    },
+    ...(paymentRequired
+      ? [
+          {
+            id: 3,
+            title: "Payment",
+            icon: CreditCard,
+          },
+        ]
+      : []),
+    {
+      id: paymentRequired ? 4 : 3,
+      title: "Done",
+      icon: CheckCircle2,
+    },
+  ];
+
+  return (
+    <div className="mb-7 rounded-2xl border border-slate-100 bg-slate-50/80 px-2 py-4 sm:px-4">
+      <div className="flex items-start">
+        {steps.map((step, index) => {
+          const Icon = step.icon;
+
+          const isCompleted =
+            currentStep > step.id;
+
+          const isCurrent =
+            currentStep === step.id;
+
+          return (
+            <div
+              key={step.id}
+              className="relative flex min-w-0 flex-1 flex-col items-center"
+            >
+              {index < steps.length - 1 && (
+                <div
+                  className={`absolute left-1/2 top-4 h-0.5 w-full ${
+                    isCompleted
+                      ? "bg-blue-500"
+                      : "bg-slate-200"
+                  }`}
+                />
+              )}
+
+              <div
+                className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full border-2 transition sm:h-10 sm:w-10 ${
+                  isCompleted
+                    ? "border-green-500 bg-green-500 text-white"
+                    : isCurrent
+                      ? "border-blue-600 bg-blue-600 text-white shadow-md shadow-blue-200"
+                      : "border-slate-200 bg-white text-slate-400"
+                }`}
+              >
+                {isCompleted ? (
+                  <CheckCircle2 size={17} />
+                ) : (
+                  <Icon size={17} />
+                )}
+              </div>
+
+              <span
+                className={`mt-2 text-center text-[10px] font-semibold sm:text-xs ${
+                  isCurrent
+                    ? "text-blue-600"
+                    : isCompleted
+                      ? "text-green-600"
+                      : "text-slate-400"
+                }`}
+              >
+                {step.title}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ==================== MAIN REGISTER PAGE ====================
 
 export default function RegisterPage() {
   const router = useRouter();
+
   const registrationPaymentRequired =
-    process.env.NEXT_PUBLIC_REGISTRATION_PAYMENT_REQUIRED !== "false";
+    process.env
+      .NEXT_PUBLIC_REGISTRATION_PAYMENT_REQUIRED !==
+    "false";
 
   // ==================== STATES ====================
 
-  const [showPassword, setShowPassword] = useState(false);
+  const [formData, setFormData] = useState({
+    ...INITIAL_FORM_DATA,
+  });
 
-  const [showConfirmPassword, setShowConfirmPassword] =
+  const [showPassword, setShowPassword] =
     useState(false);
+
+  const [
+    showConfirmPassword,
+    setShowConfirmPassword,
+  ] = useState(false);
 
   const [locationLoading, setLocationLoading] =
     useState(false);
 
-  const [showOtpForm, setShowOtpForm] = useState(false);
+  const [showOtpForm, setShowOtpForm] =
+    useState(false);
 
   const [isEmailVerified, setIsEmailVerified] =
     useState(false);
@@ -117,21 +476,52 @@ export default function RegisterPage() {
   const [galleryPhotoFiles, setGalleryPhotoFiles] =
     useState([]);
 
-  const [selfieFile, setSelfieFile] = useState(null);
+  const [selfieFile, setSelfieFile] =
+    useState(null);
 
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] =
+    useState(false);
 
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
+  const [cameraLoading, setCameraLoading] =
+    useState(false);
 
-  const [pendingRegistrationId, setPendingRegistrationId] =
-    useState("");
+  const [
+    pendingRegistrationId,
+    setPendingRegistrationId,
+  ] = useState("");
 
   const [isPaymentPending, setIsPaymentPending] =
     useState(false);
 
-  const [isPaymentCompleted, setIsPaymentCompleted] =
-    useState(false);
+  const [
+    isPaymentCompleted,
+    setIsPaymentCompleted,
+  ] = useState(false);
+
+  const [
+    isOpeningCheckout,
+    setIsOpeningCheckout,
+  ] = useState(false);
+
+  // ==================== REFS ====================
+
+  const videoRef = useRef(null);
+
+  const streamRef = useRef(null);
+
+  const profileInputRef = useRef(null);
+
+  const galleryInputRef = useRef(null);
+
+  const galleryFilesRef = useRef([]);
+
+  const submitLockRef = useRef(false);
+
+  const paymentLockRef = useRef(false);
+
+  const cameraRequestRef = useRef(0);
+
+  const pageTopRef = useRef(null);
 
   // ==================== API HOOKS ====================
 
@@ -141,7 +531,19 @@ export default function RegisterPage() {
     isError: statesError,
     error: statesQueryError,
   } = useIndianStates();
-  const states = statesResponse?.data?.states || [];
+
+  const states =
+    statesResponse?.data?.states || [];
+
+  const {
+    data: citiesResponse,
+    isLoading: citiesLoading,
+    isError: citiesError,
+    error: citiesQueryError,
+  } = useIndianCities(formData.state);
+
+  const cities =
+    citiesResponse?.data?.cities || [];
 
   const {
     mutateAsync: register,
@@ -168,47 +570,67 @@ export default function RegisterPage() {
     isPending: isVerifyingPayment,
   } = useVerifyRegistrationPayment();
 
-  // ==================== FORM DATA ====================
+  // ==================== DERIVED VALUES ====================
 
-  const [formData, setFormData] = useState({
-    firstName: "",
-    lastName: "",
-    email: "",
-    mobileNumber: "",
-    dateOfBirth: "",
-    gender: "",
-    state: "",
-    city: "",
-    latitude: "",
-    longitude: "",
-    password: "",
-    confirmPassword: "",
-    acceptTerms: false,
-  });
+  const galleryCount = galleryPhotoFiles.length;
 
-  const {
-    data: citiesResponse,
-    isLoading: citiesLoading,
-    isError: citiesError,
-    error: citiesQueryError,
-  } = useIndianCities(formData.state);
-  const cities = citiesResponse?.data?.cities || [];
+  const remainingGallerySlots =
+    MAX_GALLERY_PHOTOS - galleryCount;
+
+  const galleryProgress =
+    (galleryCount / MAX_GALLERY_PHOTOS) * 100;
+
+  const paymentBusy =
+    isOpeningCheckout ||
+    isCreatingOrder ||
+    isVerifyingPayment;
+
+  const currentStep = isEmailVerified
+    ? registrationPaymentRequired
+      ? 4
+      : 3
+    : isPaymentPending
+      ? 3
+      : showOtpForm
+        ? 2
+        : 1;
 
   // ==================== LOCATION API ERRORS ====================
 
   useEffect(() => {
     if (statesError) {
-      toast.error("Unable to load states.", { id: "states-error" });
-      console.error("Failed to load Indian states:", statesQueryError);
+      toast.error("Unable to load states.", {
+        id: "states-error",
+      });
+
+      console.error(
+        "Failed to load Indian states:",
+        statesQueryError
+      );
     }
   }, [statesError, statesQueryError]);
 
   useEffect(() => {
     if (citiesError) {
-      toast.error("Unable to load cities.", { id: "cities-error" });
-      console.error("Failed to load Indian cities:", citiesQueryError);
+      toast.error("Unable to load cities.", {
+        id: "cities-error",
+      });
+
+      console.error(
+        "Failed to load Indian cities:",
+        citiesQueryError
+      );
     }
   }, [citiesError, citiesQueryError]);
+
+  // ==================== SCROLL TO CURRENT STEP ====================
+
+  useEffect(() => {
+    pageTopRef.current?.scrollIntoView({
+      behavior: "auto",
+      block: "start",
+    });
+  }, [currentStep]);
 
   // ==================== CAMERA EFFECT ====================
 
@@ -218,16 +640,21 @@ export default function RegisterPage() {
       videoRef.current &&
       streamRef.current
     ) {
-      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.srcObject =
+        streamRef.current;
 
       videoRef.current.play().catch(() => {
-        toast.error("Unable to start camera preview.");
+        toast.error(
+          "Unable to start camera preview."
+        );
       });
     }
   }, [cameraOpen]);
 
   useEffect(() => {
     return () => {
+      cameraRequestRef.current += 1;
+
       if (streamRef.current) {
         streamRef.current
           .getTracks()
@@ -241,12 +668,23 @@ export default function RegisterPage() {
   // ==================== INPUT CHANGE ====================
 
   const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+    const {
+      name,
+      value,
+      type,
+      checked,
+    } = e.target;
 
     setFormData((prev) => ({
       ...prev,
-      [name]: type === "checkbox" ? checked : value,
-      ...(name === "state" ? { city: "" } : {}),
+      [name]:
+        type === "checkbox"
+          ? checked
+          : value,
+
+      ...(name === "state"
+        ? { city: "" }
+        : {}),
     }));
   };
 
@@ -260,7 +698,10 @@ export default function RegisterPage() {
     const firstInvalid =
       field.form?.querySelector(":invalid");
 
-    if (firstInvalid && firstInvalid !== field) {
+    if (
+      firstInvalid &&
+      firstInvalid !== field
+    ) {
       return;
     }
 
@@ -274,7 +715,8 @@ export default function RegisterPage() {
     let message = field.validationMessage;
 
     if (field.name === "acceptTerms") {
-      message = "Please accept the Terms and Privacy Policy.";
+      message =
+        "Please accept the Terms and Privacy Policy.";
     } else if (field.validity.valueMissing) {
       message = `${fieldName} is required.`;
     } else if (field.validity.typeMismatch) {
@@ -293,53 +735,197 @@ export default function RegisterPage() {
   // ==================== PROFILE PHOTO ====================
 
   const handleProfilePhotoChange = (e) => {
-    const file = e.target.files?.[0] || null;
+    const file =
+      e.target.files?.[0] || null;
 
-    if (file && !file.type.startsWith("image/")) {
-      toast.error("Please select a valid profile image.");
+    e.target.value = "";
 
-      e.target.value = "";
-      setProfilePhotoFile(null);
+    if (!file) return;
+
+    if (!isValidImage(file)) {
+      toast.error(
+        "Please select a JPG, PNG or WEBP profile image."
+      );
+
       return;
     }
 
     setProfilePhotoFile(file);
   };
 
-  // ==================== GALLERY PHOTOS ====================
+  const handleRemoveProfilePhoto = () => {
+    setProfilePhotoFile(null);
+
+    if (profileInputRef.current) {
+      profileInputRef.current.value = "";
+    }
+  };
+
+  // ==================== MULTIPLE GALLERY PHOTOS ====================
+
+  const updateGalleryFiles = (files) => {
+    galleryFilesRef.current = files;
+    setGalleryPhotoFiles(files);
+  };
 
   const handleGalleryPhotosChange = (e) => {
-    const files = Array.from(e.target.files || []);
+    const selectedFiles = Array.from(
+      e.target.files || []
+    );
 
-    if (files.length > 5) {
-      toast.error(
-        "You can select a maximum of 5 gallery photos."
-      );
+    // Reset input so the same file can
+    // be selected again after removal.
 
-      e.target.value = "";
-      setGalleryPhotoFiles([]);
+    e.target.value = "";
+
+    if (!selectedFiles.length) {
       return;
     }
 
-    const invalidFile = files.find(
-      (file) => !file.type.startsWith("image/")
+    const invalidFile = selectedFiles.find(
+      (file) => !isValidImage(file)
     );
 
     if (invalidFile) {
-      toast.error("Please select valid gallery images.");
+      toast.error(
+        "Please select JPG, PNG or WEBP gallery images."
+      );
 
-      e.target.value = "";
-      setGalleryPhotoFiles([]);
       return;
     }
 
-    setGalleryPhotoFiles(files);
+    // Keep all previously selected images.
+
+    const previousFiles =
+      galleryFilesRef.current;
+
+    const updatedFiles = [
+      ...previousFiles,
+    ];
+
+    const existingKeys = new Set(
+      previousFiles.map(getFileKey)
+    );
+
+    let duplicateCount = 0;
+
+    // Add new images without duplicates.
+
+    selectedFiles.forEach((file) => {
+      const fileKey = getFileKey(file);
+
+      if (existingKeys.has(fileKey)) {
+        duplicateCount += 1;
+        return;
+      }
+
+      existingKeys.add(fileKey);
+
+      updatedFiles.push(file);
+    });
+
+    // Maximum 5 gallery images.
+
+    if (
+      updatedFiles.length >
+      MAX_GALLERY_PHOTOS
+    ) {
+      const availableSlots =
+        MAX_GALLERY_PHOTOS -
+        previousFiles.length;
+
+      toast.error(
+        availableSlots > 0
+          ? `You can add only ${availableSlots} more photo(s). Maximum 5 gallery photos allowed.`
+          : "Maximum 5 gallery photos allowed."
+      );
+
+      return;
+    }
+
+    const addedCount =
+      updatedFiles.length -
+      previousFiles.length;
+
+    if (addedCount === 0) {
+      toast.error(
+        "These photos are already selected."
+      );
+
+      return;
+    }
+
+    updateGalleryFiles(updatedFiles);
+
+    toast.success(
+      `${addedCount} photo(s) added successfully.`,
+      {
+        id: "gallery-upload-success",
+      }
+    );
+
+    if (duplicateCount > 0) {
+      toast(
+        `${duplicateCount} duplicate photo(s) skipped.`,
+        {
+          icon: "ℹ️",
+          id: "gallery-duplicate",
+        }
+      );
+    }
+  };
+
+  // ==================== REMOVE GALLERY PHOTO ====================
+
+  const handleRemoveGalleryPhoto = (
+    index
+  ) => {
+    const updatedFiles =
+      galleryFilesRef.current.filter(
+        (_, fileIndex) =>
+          fileIndex !== index
+      );
+
+    updateGalleryFiles(updatedFiles);
+
+    if (galleryInputRef.current) {
+      galleryInputRef.current.value = "";
+    }
+  };
+
+  // ==================== CLEAR GALLERY ====================
+
+  const handleClearGallery = () => {
+    updateGalleryFiles([]);
+
+    if (galleryInputRef.current) {
+      galleryInputRef.current.value = "";
+    }
+  };
+
+  // ==================== OPEN GALLERY PICKER ====================
+
+  const openGalleryPicker = () => {
+    if (
+      galleryFilesRef.current.length >=
+      MAX_GALLERY_PHOTOS
+    ) {
+      toast.error(
+        "Maximum 5 gallery photos allowed."
+      );
+
+      return;
+    }
+
+    galleryInputRef.current?.click();
   };
 
   // ==================== START CAMERA ====================
 
   const startCamera = async () => {
-    if (!navigator.mediaDevices?.getUserMedia) {
+    if (
+      !navigator.mediaDevices?.getUserMedia
+    ) {
       toast.error(
         "Camera access is not supported by your browser."
       );
@@ -347,14 +933,36 @@ export default function RegisterPage() {
       return;
     }
 
+    if (cameraLoading) {
+      return;
+    }
+
+    const requestId =
+      ++cameraRequestRef.current;
+
+    setCameraLoading(true);
+
     try {
       const stream =
-        await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: "user",
-          },
-          audio: false,
-        });
+        await navigator.mediaDevices.getUserMedia(
+          {
+            video: {
+              facingMode: "user",
+            },
+            audio: false,
+          }
+        );
+
+      if (
+        requestId !==
+        cameraRequestRef.current
+      ) {
+        stream
+          .getTracks()
+          .forEach((track) => track.stop());
+
+        return;
+      }
 
       if (streamRef.current) {
         streamRef.current
@@ -366,17 +974,33 @@ export default function RegisterPage() {
 
       setCameraOpen(true);
     } catch (error) {
+      if (
+        requestId !==
+        cameraRequestRef.current
+      ) {
+        return;
+      }
+
       toast.error(
         "Unable to access your camera. Please allow camera permission."
       );
 
       console.error(error);
+    } finally {
+      if (
+        requestId ===
+        cameraRequestRef.current
+      ) {
+        setCameraLoading(false);
+      }
     }
   };
 
   // ==================== STOP CAMERA ====================
 
   const stopCamera = () => {
+    cameraRequestRef.current += 1;
+
     if (streamRef.current) {
       streamRef.current
         .getTracks()
@@ -386,6 +1010,7 @@ export default function RegisterPage() {
     }
 
     setCameraOpen(false);
+    setCameraLoading(false);
   };
 
   // ==================== CAPTURE SELFIE ====================
@@ -398,20 +1023,31 @@ export default function RegisterPage() {
       !video.videoWidth ||
       !video.videoHeight
     ) {
-      toast.error("Camera is not ready. Please try again.");
+      toast.error(
+        "Camera is not ready. Please try again."
+      );
+
       return;
     }
 
+    const requestId =
+      cameraRequestRef.current;
+
     try {
-      const canvas = document.createElement("canvas");
+      const canvas =
+        document.createElement("canvas");
 
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
 
-      const context = canvas.getContext("2d");
+      const context =
+        canvas.getContext("2d");
 
       if (!context) {
-        toast.error("Unable to capture selfie.");
+        toast.error(
+          "Unable to capture selfie."
+        );
+
         return;
       }
 
@@ -425,6 +1061,13 @@ export default function RegisterPage() {
 
       canvas.toBlob(
         (blob) => {
+          if (
+            requestId !==
+            cameraRequestRef.current
+          ) {
+            return;
+          }
+
           if (!blob) {
             toast.error(
               "Unable to capture selfie. Please try again."
@@ -453,7 +1096,10 @@ export default function RegisterPage() {
         0.9
       );
     } catch (error) {
-      toast.error("Unable to capture selfie.");
+      toast.error(
+        "Unable to capture selfie."
+      );
+
       console.error(error);
     }
   };
@@ -475,14 +1121,23 @@ export default function RegisterPage() {
       (position) => {
         setFormData((prev) => ({
           ...prev,
-          latitude: String(position.coords.latitude),
-          longitude: String(position.coords.longitude),
+
+          latitude: String(
+            position.coords.latitude
+          ),
+
+          longitude: String(
+            position.coords.longitude
+          ),
         }));
 
         setLocationLoading(false);
 
-        toast.success("Location captured successfully.");
+        toast.success(
+          "Location captured successfully."
+        );
       },
+
       (error) => {
         setLocationLoading(false);
 
@@ -491,13 +1146,20 @@ export default function RegisterPage() {
             "Location permission denied. Please allow location access."
           );
         } else if (error.code === 2) {
-          toast.error("Unable to detect your location.");
+          toast.error(
+            "Unable to detect your location."
+          );
         } else if (error.code === 3) {
-          toast.error("Location request timed out.");
+          toast.error(
+            "Location request timed out."
+          );
         } else {
-          toast.error("Unable to access your location.");
+          toast.error(
+            "Unable to access your location."
+          );
         }
       },
+
       {
         enableHighAccuracy: true,
         timeout: 10000,
@@ -507,128 +1169,189 @@ export default function RegisterPage() {
 
   // ==================== RAZORPAY PAYMENT ====================
 
-  const handleRegistrationPayment = async (
-    registrationId
-  ) => {
-    try {
-      const isScriptLoaded = await loadRazorpayScript();
-
-      if (!isScriptLoaded) {
-        throw new Error(
-          "Unable to load Razorpay Checkout. Please try again."
-        );
+  const handleRegistrationPayment =
+    async (registrationId) => {
+      if (
+        paymentLockRef.current ||
+        !registrationId
+      ) {
+        return;
       }
 
-      const orderResponse =
-        await createRegistrationOrder({
-          pendingRegistrationId: registrationId,
-        });
+      paymentLockRef.current = true;
 
-      const order = orderResponse?.data;
+      setIsOpeningCheckout(true);
 
-      if (!order?.orderId || !order?.keyId) {
-        throw new Error("Invalid payment order response.");
-      }
-
-      const options = {
-        key: order.keyId,
-        amount: order.amount,
-        currency: order.currency,
-        name: "RentalGF-BF",
-        description: "Customer Registration Verification",
-        order_id: order.orderId,
-
-        prefill: {
-          name: `${formData.firstName} ${formData.lastName}`,
-          email: formData.email.trim().toLowerCase(),
-          contact: formData.mobileNumber.trim(),
-        },
-
-        theme: {
-          color: "#2563EB",
-        },
-
-        handler: async (paymentResponse) => {
-          try {
-            const verificationResponse =
-              await verifyRegistrationPayment({
-                pendingRegistrationId: registrationId,
-
-                razorpay_order_id:
-                  paymentResponse.razorpay_order_id,
-
-                razorpay_payment_id:
-                  paymentResponse.razorpay_payment_id,
-
-                razorpay_signature:
-                  paymentResponse.razorpay_signature,
-              });
-
-            if (
-              verificationResponse?.data?.paymentStatus !==
-              "PAID"
-            ) {
-              throw new Error(
-                "Payment verification failed."
-              );
-            }
-
-            setIsPaymentPending(false);
-            setIsPaymentCompleted(true);
-            setIsEmailVerified(true);
-
-            toast.success(
-              "Registration completed successfully."
-            );
-          } catch (error) {
-            toast.error(
-              getErrorMessage(
-                error,
-                "Payment verification failed. Please contact support if money was deducted."
-              )
-            );
-          }
-        },
-
-        modal: {
-          ondismiss: () => {
-            toast.error(
-              "Payment was cancelled. You can try again."
-            );
-          },
-        },
+      const releasePaymentLock = () => {
+        paymentLockRef.current = false;
+        setIsOpeningCheckout(false);
       };
 
-      const razorpayInstance = new window.Razorpay(options);
+      try {
+        const isScriptLoaded =
+          await loadRazorpayScript();
 
-      razorpayInstance.on(
-        "payment.failed",
-        (response) => {
-          toast.error(
-            response.error?.description ||
-              "Payment failed. Please try again."
+        if (!isScriptLoaded) {
+          throw new Error(
+            "Unable to load Razorpay Checkout. Please try again."
           );
         }
-      );
 
-      razorpayInstance.open();
-    } catch (error) {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Unable to initiate registration payment."
-        )
-      );
-    }
-  };
+        const orderResponse =
+          await createRegistrationOrder({
+            pendingRegistrationId:
+              registrationId,
+          });
+
+        const order =
+          orderResponse?.data;
+
+        if (
+          !order?.orderId ||
+          !order?.keyId
+        ) {
+          throw new Error(
+            "Invalid payment order response."
+          );
+        }
+
+        const options = {
+          key: order.keyId,
+
+          amount: order.amount,
+
+          currency: order.currency,
+
+          name: "RentalGF-BF",
+
+          description:
+            "Customer Registration Verification",
+
+          order_id: order.orderId,
+
+          prefill: {
+            name: `${formData.firstName} ${formData.lastName}`,
+
+            email: formData.email
+              .trim()
+              .toLowerCase(),
+
+            contact:
+              formData.mobileNumber.trim(),
+          },
+
+          theme: {
+            color: "#2563EB",
+          },
+
+          handler: async (
+            paymentResponse
+          ) => {
+            try {
+              const verificationResponse =
+                await verifyRegistrationPayment(
+                  {
+                    pendingRegistrationId:
+                      registrationId,
+
+                    razorpay_order_id:
+                      paymentResponse.razorpay_order_id,
+
+                    razorpay_payment_id:
+                      paymentResponse.razorpay_payment_id,
+
+                    razorpay_signature:
+                      paymentResponse.razorpay_signature,
+                  }
+                );
+
+              if (
+                verificationResponse?.data
+                  ?.paymentStatus !== "PAID"
+              ) {
+                throw new Error(
+                  "Payment verification failed."
+                );
+              }
+
+              setIsPaymentPending(false);
+
+              setIsPaymentCompleted(true);
+
+              setIsEmailVerified(true);
+
+              toast.success(
+                "Registration completed successfully."
+              );
+            } catch (error) {
+              toast.error(
+                getErrorMessage(
+                  error,
+                  "Payment verification failed. Please contact support if money was deducted."
+                )
+              );
+            } finally {
+              releasePaymentLock();
+            }
+          },
+
+          modal: {
+            ondismiss: () => {
+              releasePaymentLock();
+
+              toast.error(
+                "Payment was cancelled. You can try again."
+              );
+            },
+          },
+        };
+
+        const razorpayInstance =
+          new window.Razorpay(options);
+
+        razorpayInstance.on(
+          "payment.failed",
+          (response) => {
+            toast.error(
+              response.error?.description ||
+                "Payment failed. Please try again."
+            );
+          }
+        );
+
+        razorpayInstance.open();
+      } catch (error) {
+        releasePaymentLock();
+
+        toast.error(
+          getErrorMessage(
+            error,
+            "Unable to initiate registration payment."
+          )
+        );
+      }
+    };
 
   // ==================== REGISTER CUSTOMER ====================
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (formData.password !== formData.confirmPassword) {
-      toast.error("Passwords do not match.");
+    if (
+      submitLockRef.current ||
+      isRegistering
+    ) {
+      return;
+    }
+
+    if (
+      formData.password !==
+      formData.confirmPassword
+    ) {
+      toast.error(
+        "Passwords do not match."
+      );
+
       return;
     }
 
@@ -640,12 +1363,21 @@ export default function RegisterPage() {
       return;
     }
 
-    if (!formData.state || !formData.city) {
-      toast.error("Please select your state and city.");
+    if (
+      !formData.state ||
+      !formData.city
+    ) {
+      toast.error(
+        "Please select your state and city."
+      );
+
       return;
     }
 
-    if (!formData.latitude || !formData.longitude) {
+    if (
+      !formData.latitude ||
+      !formData.longitude
+    ) {
       toast.error(
         "Please share your location before registering."
       );
@@ -654,21 +1386,55 @@ export default function RegisterPage() {
     }
 
     if (!profilePhotoFile) {
-      toast.error("Please select a profile picture.");
+      toast.error(
+        "Please select a profile picture."
+      );
+
+      profileInputRef.current?.focus();
+
+      return;
+    }
+
+    const selectedGalleryFiles = [
+      ...galleryFilesRef.current,
+    ];
+
+    // Minimum 1 gallery photo required.
+
+    if (
+      selectedGalleryFiles.length <
+      MIN_GALLERY_PHOTOS
+    ) {
+      toast.error(
+        "Please upload at least 1 gallery photo."
+      );
+
+      document
+        .getElementById("gallery-section")
+        ?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+
+      return;
+    }
+
+    // Maximum 5 gallery photos allowed.
+
+    if (
+      selectedGalleryFiles.length >
+      MAX_GALLERY_PHOTOS
+    ) {
+      toast.error(
+        "You can upload a maximum of 5 gallery photos."
+      );
+
       return;
     }
 
     if (!selfieFile) {
       toast.error(
         "Please capture a live verification selfie."
-      );
-
-      return;
-    }
-
-    if (galleryPhotoFiles.length > 5) {
-      toast.error(
-        "You can select a maximum of 5 gallery photos."
       );
 
       return;
@@ -682,15 +1448,20 @@ export default function RegisterPage() {
 
     const payload = new FormData();
 
-    Object.entries(registrationData).forEach(
-      ([key, value]) => {
-        payload.append(key, String(value));
-      }
-    );
+    Object.entries(
+      registrationData
+    ).forEach(([key, value]) => {
+      payload.append(
+        key,
+        String(value)
+      );
+    });
 
     payload.set(
       "email",
-      registrationData.email.trim().toLowerCase()
+      registrationData.email
+        .trim()
+        .toLowerCase()
     );
 
     payload.set(
@@ -700,24 +1471,49 @@ export default function RegisterPage() {
 
     payload.set(
       "latitude",
-      String(Number(registrationData.latitude))
+      String(
+        Number(registrationData.latitude)
+      )
     );
 
     payload.set(
       "longitude",
-      String(Number(registrationData.longitude))
+      String(
+        Number(registrationData.longitude)
+      )
     );
 
-    payload.append("profilePhoto", profilePhotoFile);
+    // Single profile picture.
 
-    galleryPhotoFiles.forEach((file) => {
-      payload.append("galleryPhotos", file);
-    });
+    payload.append(
+      "profilePhoto",
+      profilePhotoFile
+    );
 
-    payload.append("verificationSelfie", selfieFile);
+    // Upload all gallery images.
+    // Same field name for each image.
+
+    selectedGalleryFiles.forEach(
+      (file) => {
+        payload.append(
+          "galleryPhotos",
+          file
+        );
+      }
+    );
+
+    // Live verification selfie.
+
+    payload.append(
+      "verificationSelfie",
+      selfieFile
+    );
+
+    submitLockRef.current = true;
 
     try {
-      const response = await register(payload);
+      const response =
+        await register(payload);
 
       toast.success(
         response?.message ||
@@ -727,6 +1523,7 @@ export default function RegisterPage() {
       stopCamera();
 
       setShowOtpForm(true);
+
       setOtp("");
 
       setFormData((prev) => ({
@@ -741,6 +1538,8 @@ export default function RegisterPage() {
           "Unable to create your account. Please try again."
         )
       );
+    } finally {
+      submitLockRef.current = false;
     }
   };
 
@@ -749,19 +1548,31 @@ export default function RegisterPage() {
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
 
+    if (isVerifyingOtp) {
+      return;
+    }
+
     if (!/^\d{6}$/.test(otp)) {
-      toast.error("Please enter a valid 6-digit OTP.");
+      toast.error(
+        "Please enter a valid 6-digit OTP."
+      );
+
       return;
     }
 
     try {
-      const response = await verifyEmailOtp({
-        email: formData.email.trim().toLowerCase(),
-        otp: otp.trim(),
-      });
+      const response =
+        await verifyEmailOtp({
+          email: formData.email
+            .trim()
+            .toLowerCase(),
+
+          otp: otp.trim(),
+        });
 
       const registrationId =
-        response?.data?.pendingRegistrationId ||
+        response?.data
+          ?.pendingRegistrationId ||
         response?.pendingRegistrationId;
 
       if (!registrationId) {
@@ -770,19 +1581,32 @@ export default function RegisterPage() {
         );
       }
 
-      setPendingRegistrationId(registrationId);
+      setPendingRegistrationId(
+        registrationId
+      );
+
       setShowOtpForm(false);
 
-      if (!registrationPaymentRequired) {
+      if (
+        !registrationPaymentRequired
+      ) {
         setIsEmailVerified(true);
+
         setIsPaymentPending(false);
+
         setIsPaymentCompleted(true);
-        toast.success("Registration completed successfully.");
+
+        toast.success(
+          "Registration completed successfully."
+        );
+
         router.replace("/login");
+
         return;
       }
 
       setIsPaymentPending(true);
+
       setIsEmailVerified(false);
 
       toast.success(
@@ -801,10 +1625,20 @@ export default function RegisterPage() {
   // ==================== RESEND OTP ====================
 
   const handleResendOtp = async () => {
+    if (
+      isResendingOtp ||
+      isVerifyingOtp
+    ) {
+      return;
+    }
+
     try {
-      const response = await resendEmailOtp({
-        email: formData.email.trim().toLowerCase(),
-      });
+      const response =
+        await resendEmailOtp({
+          email: formData.email
+            .trim()
+            .toLowerCase(),
+        });
 
       toast.success(
         response?.message ||
@@ -822,1013 +1656,1442 @@ export default function RegisterPage() {
     }
   };
 
-  // ==================== UI CLASSES ====================
+  // ==================== PAGE HEADINGS ====================
 
-  const inputClass =
-    "h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 disabled:opacity-60";
+  const pageTitle = isEmailVerified
+    ? "Welcome to Buddy!"
+    : isPaymentPending
+      ? "Complete registration"
+      : showOtpForm
+        ? "Verify your email"
+        : "Create your account";
 
-  const labelClass =
-    "mb-2 block text-sm font-semibold text-slate-700";
+  const pageDescription =
+    isEmailVerified
+      ? "Your account has been created successfully."
+      : isPaymentPending
+        ? "Complete your one-time verification payment."
+        : showOtpForm
+          ? "Enter the verification code sent to your email address."
+          : "Fill in your details and start your journey with Buddy.";
 
-  const buttonClass =
-    "flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 text-sm font-bold text-white shadow-lg shadow-blue-200/60 transition hover:-translate-y-0.5 hover:shadow-xl active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60";
-
-  const sectionTitle =
-    "mb-4 flex items-center gap-2 text-base font-bold text-slate-900";
-
-  const fileInputClass =
-    "block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-blue-700 hover:file:bg-blue-100";
-
-  // ==================== JSX UI ====================
+  // ==================== MAIN JSX ====================
 
   return (
-    <main className="min-h-dvh w-full bg-linear-to-br from-blue-600 via-indigo-600 to-violet-600 px-0 py-0 sm:px-5 sm:py-5 lg:flex lg:items-center lg:justify-center">
-
-      <div className="mx-auto grid min-h-dvh w-full max-w-6xl grid-cols-1 overflow-hidden border-0 bg-white shadow-xl shadow-slate-900/10 sm:min-h-[calc(100dvh-40px)] sm:rounded-2xl sm:border sm:border-white/30 lg:min-h-170 lg:grid-cols-[0.8fr_1.2fr] lg:rounded-3xl">
-
+    <main className="min-h-dvh w-full min-w-0 overflow-x-hidden bg-slate-50 sm:bg-linear-to-br sm:from-blue-600 sm:via-indigo-600 sm:to-violet-600 sm:px-5 sm:py-6 lg:px-8 lg:py-10">
+      <div
+        ref={pageTopRef}
+        className="mx-auto grid min-h-dvh w-full min-w-0 max-w-6xl grid-cols-1 items-stretch overflow-hidden bg-white sm:min-h-0 sm:rounded-3xl sm:shadow-2xl lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]"
+      >
         {/* ================= LEFT SIDE ================= */}
 
-        <div className="relative hidden overflow-hidden bg-linear-to-br from-blue-700 via-indigo-700 to-violet-800 p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-12">
+        <aside className="relative hidden overflow-hidden bg-linear-to-br from-blue-700 via-indigo-700 to-violet-800 text-white lg:block">
+          {/* Decorative Shapes */}
 
-          <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full border-40 border-white/10" />
+          <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full border-40 border-white/10" />
 
-          <div className="absolute -bottom-32 -left-24 h-96 w-96 rounded-full border-50 border-white/10" />
+          <div className="pointer-events-none absolute -bottom-32 -left-24 h-96 w-96 rounded-full border-50 border-white/10" />
 
-          <div className="relative z-10 flex items-center gap-3">
+          <div className="sticky top-0 flex min-h-[680px] flex-col justify-between p-8 xl:p-12">
+            {/* Desktop Logo */}
 
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15">
-              <Heart size={25} fill="white" />
+            <div className="relative z-10 flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15">
+                <Heart
+                  size={25}
+                  fill="white"
+                />
+              </div>
+
+              <span className="text-2xl font-extrabold">
+                Rental
+
+                <span className="text-blue-200">
+                  GF
+                </span>
+
+                <span className="text-violet-200">
+                  BF
+                </span>
+              </span>
             </div>
 
-            <span className="text-2xl font-extrabold">
-              Rental
-              <span className="text-blue-200">GF</span>
-              <span className="text-violet-200">BF</span>
-            </span>
+            {/* Left Content */}
 
-          </div>
+            <div className="relative z-10 my-12">
+              <span className="inline-flex rounded-full border border-white/20 bg-white/10 px-4 py-2 text-[10px] font-semibold tracking-wider xl:text-xs">
+                JOIN OUR COMMUNITY
+              </span>
 
-          <div className="relative z-10 my-12">
+              <h1 className="mt-7 text-4xl font-extrabold leading-tight xl:text-5xl">
+                {isEmailVerified ? (
+                  <>
+                    Welcome to
 
-            <span className="rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold tracking-wider">
-              JOIN OUR COMMUNITY
-            </span>
+                    <span className="block text-blue-200">
+                      Buddy!
+                    </span>
+                  </>
+                ) : isPaymentPending ? (
+                  <>
+                    Almost
 
-            <h1 className="mt-7 text-4xl font-extrabold leading-tight xl:text-5xl">
+                    <span className="block text-blue-200">
+                      there!
+                    </span>
+                  </>
+                ) : showOtpForm ? (
+                  <>
+                    Verify your
 
-              {isEmailVerified ? (
-                <>
-                  Email
-                  <br />
-                  <span className="text-blue-200">
-                    verified!
-                  </span>
-                </>
-              ) : showOtpForm ? (
-                <>
-                  Verify your
-                  <br />
-                  <span className="text-blue-200">
-                    email address.
-                  </span>
-                </>
-              ) : (
-                <>
-                  Create your
-                  <br />
-                  account and
-                  <br />
-                  <span className="text-blue-200">
-                    connect better.
-                  </span>
-                </>
-              )}
+                    <span className="block text-blue-200">
+                      email address.
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Create your account and
 
-            </h1>
+                    <span className="block text-blue-200">
+                      connect better.
+                    </span>
+                  </>
+                )}
+              </h1>
 
-            <p className="mt-6 max-w-sm text-sm leading-7 text-blue-100">
-              Join a community built around respectful
-              companionship, meaningful experiences and
-              personal safety.
-            </p>
+              <p className="mt-6 max-w-sm text-sm leading-7 text-blue-100">
+                Join a community built around
+                respectful companionship,
+                meaningful experiences and
+                personal safety.
+              </p>
 
-            <div className="mt-10 space-y-5">
+              <div className="mt-10 space-y-4">
+                {[
+                  {
+                    title:
+                      "Discover companionship",
+                    icon: Heart,
+                  },
+                  {
+                    title:
+                      "Manage your bookings",
+                    icon: CalendarDays,
+                  },
+                  {
+                    title:
+                      "Create your companion profile",
+                    icon: UserRound,
+                  },
+                  {
+                    title:
+                      "Verified customer accounts",
+                    icon: ShieldCheck,
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
 
-              {[
-                "Discover companionship",
-                "Manage your bookings",
-                "Create your companion profile",
-              ].map((item) => (
-                <div
-                  key={item}
-                  className="flex items-center gap-3"
-                >
+                  return (
+                    <div
+                      key={item.title}
+                      className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/15">
+                        <Icon size={17} />
+                      </span>
 
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15">
-                    <ShieldCheck size={16} />
-                  </span>
-
-                  <span className="text-sm font-medium text-blue-50">
-                    {item}
-                  </span>
-
-                </div>
-              ))}
-
+                      <span className="text-sm font-medium text-blue-50">
+                        {item.title}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
+            <div className="relative z-10 flex items-start gap-2 text-xs leading-5 text-blue-200">
+              <ShieldCheck
+                size={17}
+                className="shrink-0"
+              />
+
+              <p>
+                For adults aged 18+ only.
+                Non-sexual companionship.
+              </p>
+            </div>
           </div>
-
-          <p className="relative z-10 text-xs text-blue-200">
-            For adults aged 18+ only. Non-sexual companionship.
-          </p>
-
-        </div>
+        </aside>
 
         {/* ================= RIGHT SIDE ================= */}
 
-        <div className="px-5 py-7 sm:px-9 sm:py-9 lg:p-10 xl:p-12">
-
+        <div className="min-w-0 px-4 py-6 min-[380px]:px-5 sm:px-9 sm:py-9 lg:px-8 lg:py-10 xl:px-12 xl:py-12">
           {/* Mobile Logo */}
 
-          <div className="mb-6 flex items-center justify-start gap-3 lg:hidden">
-
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-pink-600">
-              <Heart size={28} />
+          <div className="mb-7 flex min-w-0 items-center justify-start gap-3 lg:hidden">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-pink-600 sm:h-14 sm:w-14">
+              <Heart size={27} />
             </div>
 
-            <span className="text-xl font-extrabold text-slate-900">
-              <AuroraText>Welcome Buddy</AuroraText>
-            </span>
+            <div className="min-w-0">
+              <span className="block text-xl font-extrabold text-slate-900 sm:text-2xl">
+                <AuroraText>
+                  Welcome Buddy
+                </AuroraText>
+              </span>
 
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                Connect. Discover. Experience.
+              </p>
+            </div>
           </div>
 
           {/* Registration Header */}
 
-          <div className="mb-8">
-
-            <p className="text-sm font-bold uppercase tracking-wider text-blue-600">
-
+          <header className="mb-6">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600 sm:text-xs">
               {isEmailVerified
                 ? "Verification complete"
-                : showOtpForm
-                  ? "Email verification"
-                  : "Get started"}
-
+                : isPaymentPending
+                  ? "Registration payment"
+                  : showOtpForm
+                    ? "Email verification"
+                    : "Get started"}
             </p>
 
-            <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900">
-
-              {isEmailVerified
-                ? "Email verified!"
-                : showOtpForm
-                  ? "Verify your email"
-                  : "Create your account"}
-
+            <h2 className="mt-2 wrap-break-word text-2xl font-extrabold tracking-tight text-slate-900 min-[380px]:text-3xl sm:text-4xl">
+              {pageTitle}
             </h2>
 
-            <p className="mt-3 text-sm text-slate-500">
-
-              {isEmailVerified
-                ? "Your email address has been successfully verified."
-                : showOtpForm
-                  ? "Enter the verification code sent to your email address."
-                  : "Enter your details to create your customer account."}
-
+            <p className="mt-3 text-sm leading-6 text-slate-500">
+              {pageDescription}
             </p>
+          </header>
 
-          </div>
+          {/* Registration Steps */}
+
+          <RegistrationProgress
+            currentStep={currentStep}
+            paymentRequired={
+              registrationPaymentRequired
+            }
+          />
 
           {/* ================= REGISTRATION FORM ================= */}
 
           {!showOtpForm &&
             !isEmailVerified &&
             !isPaymentPending && (
-
               <form
                 onSubmit={handleSubmit}
                 onInvalid={handleInvalid}
-                className="space-y-5 sm:space-y-6"
+                className="space-y-6"
               >
+                <fieldset
+                  disabled={isRegistering}
+                  className="min-w-0 space-y-6 disabled:opacity-80"
+                >
+                  {/* ================= PERSONAL DETAILS ================= */}
 
-                {/* Personal Details */}
-
-                <section>
-
-                  <h3 className={sectionTitle}>
-                    <UserRound
-                      size={19}
-                      className="text-blue-600"
+                  <section>
+                    <SectionHeader
+                      icon={UserRound}
+                      title="Personal information"
+                      description="Tell us a little about yourself."
                     />
-                    Personal information
-                  </h3>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+                      {/* First Name */}
 
-                    <div>
-
-                      <label
-                        htmlFor="firstName"
-                        className={labelClass}
-                      >
-                        First name *
-                      </label>
-
-                      <input
-                        id="firstName"
-                        name="firstName"
-                        value={formData.firstName}
-                        onChange={handleChange}
-                        placeholder="Enter first name"
-                        autoComplete="given-name"
-                        required
-                        className={inputClass}
-                      />
-
-                    </div>
-
-                    <div>
-
-                      <label
-                        htmlFor="lastName"
-                        className={labelClass}
-                      >
-                        Last name *
-                      </label>
-
-                      <input
-                        id="lastName"
-                        name="lastName"
-                        value={formData.lastName}
-                        onChange={handleChange}
-                        placeholder="Enter last name"
-                        autoComplete="family-name"
-                        required
-                        className={inputClass}
-                      />
-
-                    </div>
-
-                    <div>
-
-                      <label
-                        htmlFor="dateOfBirth"
-                        className={labelClass}
-                      >
-                        Date of birth *
-                      </label>
-
-                      <div className="relative">
-
-                        <CalendarDays
-                          size={18}
-                          className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
-                        />
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="firstName">
+                          First name
+                        </FieldLabel>
 
                         <input
-                          id="dateOfBirth"
-                          type="date"
-                          name="dateOfBirth"
-                          value={formData.dateOfBirth}
-                          onChange={handleChange}
-                          max={
-                            new Date()
-                              .toISOString()
-                              .split("T")[0]
+                          id="firstName"
+                          name="firstName"
+                          value={
+                            formData.firstName
                           }
+                          onChange={
+                            handleChange
+                          }
+                          placeholder="Enter first name"
+                          autoComplete="given-name"
                           required
-                          className={`${inputClass} pl-11`}
+                          className={
+                            inputClass
+                          }
                         />
-
                       </div>
 
-                    </div>
+                      {/* Last Name */}
 
-                    <div>
-
-                      <label
-                        htmlFor="gender"
-                        className={labelClass}
-                      >
-                        Gender *
-                      </label>
-
-                      <select
-                        id="gender"
-                        name="gender"
-                        value={formData.gender}
-                        onChange={handleChange}
-                        required
-                        className={`${inputClass} appearance-none`}
-                      >
-
-                        <option value="">
-                          Select gender
-                        </option>
-
-                        <option value="MALE">
-                          Male
-                        </option>
-
-                        <option value="FEMALE">
-                          Female
-                        </option>
-
-                        <option value="OTHER">
-                          Other
-                        </option>
-
-                        <option value="PREFER_NOT_TO_SAY">
-                          Prefer not to say
-                        </option>
-
-                      </select>
-
-                    </div>
-
-                  </div>
-
-                </section>
-
-                <div className="h-px bg-slate-100" />
-
-                {/* Contact Details */}
-
-                <section>
-
-                  <h3 className={sectionTitle}>
-                    <Mail
-                      size={19}
-                      className="text-blue-600"
-                    />
-                    Contact information
-                  </h3>
-
-                  <div className="space-y-4">
-
-                    <div>
-
-                      <label
-                        htmlFor="email"
-                        className={labelClass}
-                      >
-                        Email address *
-                      </label>
-
-                      <div className="relative">
-
-                        <Mail
-                          size={18}
-                          className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
-                        />
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="lastName">
+                          Last name
+                        </FieldLabel>
 
                         <input
-                          id="email"
-                          type="email"
-                          name="email"
-                          value={formData.email}
-                          onChange={handleChange}
-                          placeholder="you@example.com"
-                          autoComplete="email"
+                          id="lastName"
+                          name="lastName"
+                          value={
+                            formData.lastName
+                          }
+                          onChange={
+                            handleChange
+                          }
+                          placeholder="Enter last name"
+                          autoComplete="family-name"
                           required
-                          className={`${inputClass} pl-11`}
+                          className={
+                            inputClass
+                          }
                         />
-
                       </div>
 
-                    </div>
+                      {/* Date of Birth */}
 
-                    <div>
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="dateOfBirth">
+                          Date of birth
+                        </FieldLabel>
 
-                      <label
-                        htmlFor="mobileNumber"
-                        className={labelClass}
-                      >
-                        Mobile number *
-                      </label>
-
-                      <div className="relative">
-
-                        <Phone
-                          size={18}
-                          className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
-                        />
-
-                        <input
-                          id="mobileNumber"
-                          type="tel"
-                          name="mobileNumber"
-                          value={formData.mobileNumber}
-                          onChange={handleChange}
-                          placeholder="Enter mobile number"
-                          autoComplete="tel"
-                          required
-                          className={`${inputClass} pl-11`}
-                        />
-
-                      </div>
-
-                    </div>
-
-                  </div>
-
-                </section>
-
-                <div className="h-px bg-slate-100" />
-
-                {/* Location Information */}
-
-                <section>
-
-                  <h3 className={sectionTitle}>
-                    <MapPin
-                      size={19}
-                      className="text-blue-600"
-                    />
-                    Location information
-                  </h3>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-
-                    {/* State Dropdown */}
-
-                    <div>
-
-                      <label
-                        htmlFor="state"
-                        className={labelClass}
-                      >
-                        State *
-                      </label>
-
-                      <select
-                        id="state"
-                        name="state"
-                        value={formData.state}
-                        onChange={handleChange}
-                        disabled={statesLoading}
-                        required
-                        className={inputClass}
-                      >
-
-                        <option value="">
-                          {statesLoading
-                            ? "Loading states..."
-                            : "Select state"}
-                        </option>
-
-                        {states.map((state) => (
-                          <option
-                            key={state}
-                            value={state}
-                          >
-                            {state}
-                          </option>
-                        ))}
-
-                      </select>
-
-                    </div>
-
-                    {/* City Dropdown */}
-
-                    <div>
-
-                      <label
-                        htmlFor="city"
-                        className={labelClass}
-                      >
-                        City *
-                      </label>
-
-                      <select
-                        id="city"
-                        name="city"
-                        value={formData.city}
-                        onChange={handleChange}
-                        disabled={
-                          !formData.state || citiesLoading
-                        }
-                        required
-                        className={inputClass}
-                      >
-
-                        <option value="">
-
-                          {citiesLoading
-                            ? "Loading cities..."
-                            : !formData.state
-                              ? "Select state first"
-                              : "Select city"}
-
-                        </option>
-
-                        {cities.map((city) => (
-                          <option
-                            key={city}
-                            value={city}
-                          >
-                            {city}
-                          </option>
-                        ))}
-
-                      </select>
-
-                    </div>
-
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={getCurrentLocation}
-                    disabled={locationLoading}
-                    className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-
-                    <LocateFixed size={18} />
-
-                    {locationLoading
-                      ? "Getting your location..."
-                      : formData.latitude
-                        ? "Location captured"
-                        : "Share current location"}
-
-                  </button>
-
-                  {formData.latitude &&
-                    formData.longitude && (
-
-                      <p className="mt-2 text-xs text-green-600">
-                        Location coordinates captured
-                        successfully.
-                      </p>
-
-                    )}
-
-                  <p className="mt-2 text-xs leading-5 text-slate-400">
-                    Your location is used for relevant local
-                    discovery. Browser permission is required
-                    to capture coordinates.
-                  </p>
-
-                </section>
-
-                <div className="h-px bg-slate-100" />
-
-                {/* Customer Photos */}
-
-                <section>
-
-                  <h3 className={sectionTitle}>
-                    <ImagePlus
-                      size={19}
-                      className="text-blue-600"
-                    />
-                    Photos and identity verification
-                  </h3>
-
-                  <div className="space-y-5">
-
-                    {/* Profile Picture */}
-
-                    <div>
-
-                      <label
-                        htmlFor="profilePhoto"
-                        className={labelClass}
-                      >
-                        Profile picture *
-                      </label>
-
-                      <input
-                        id="profilePhoto"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={handleProfilePhotoChange}
-                        required={!profilePhotoFile}
-                        className={fileInputClass}
-                      />
-
-                      {profilePhotoFile && (
-
-                        <div className="mt-3 flex items-center gap-3">
-
-                          <img
-                            src={URL.createObjectURL(
-                              profilePhotoFile
-                            )}
-                            alt="Profile preview"
-                            className="h-16 w-16 rounded-xl object-cover"
+                        <div className="relative min-w-0">
+                          <CalendarDays
+                            size={18}
+                            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
                           />
 
-                          <span className="min-w-0 break-all text-xs text-slate-500">
-                            {profilePhotoFile.name}
-                          </span>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setProfilePhotoFile(null);
-
-                              const input =
-                                document.getElementById(
-                                  "profilePhoto"
-                                );
-
-                              if (input) input.value = "";
-                            }}
-                            className="ml-auto rounded-lg p-2 text-red-500 hover:bg-red-50"
-                            aria-label="Remove profile picture"
-                          >
-                            <X size={17} />
-                          </button>
-
+                          <input
+                            id="dateOfBirth"
+                            type="date"
+                            name="dateOfBirth"
+                            value={
+                              formData.dateOfBirth
+                            }
+                            onChange={
+                              handleChange
+                            }
+                            max={
+                              new Date()
+                                .toISOString()
+                                .split("T")[0]
+                            }
+                            required
+                            className={`${inputClass} max-w-full appearance-none pl-10`}
+                          />
                         </div>
+                      </div>
 
-                      )}
+                      {/* Gender */}
 
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="gender">
+                          Gender
+                        </FieldLabel>
+
+                        <select
+                          id="gender"
+                          name="gender"
+                          value={
+                            formData.gender
+                          }
+                          onChange={
+                            handleChange
+                          }
+                          required
+                          className={
+                            inputClass
+                          }
+                        >
+                          <option value="">
+                            Select gender
+                          </option>
+
+                          <option value="MALE">
+                            Male
+                          </option>
+
+                          <option value="FEMALE">
+                            Female
+                          </option>
+
+                          <option value="OTHER">
+                            Other
+                          </option>
+
+                          <option value="PREFER_NOT_TO_SAY">
+                            Prefer not to say
+                          </option>
+                        </select>
+                      </div>
+                    </div>
+                  </section>
+
+                  <div className="h-px bg-slate-100" />
+
+                  {/* ================= CONTACT DETAILS ================= */}
+
+                  <section>
+                    <SectionHeader
+                      icon={Mail}
+                      title="Contact information"
+                      description="Use an active email and mobile number."
+                    />
+
+                    <div className="space-y-4">
+                      {/* Email */}
+
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="email">
+                          Email address
+                        </FieldLabel>
+
+                        <div className="relative">
+                          <Mail
+                            size={18}
+                            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                          />
+
+                          <input
+                            id="email"
+                            type="email"
+                            name="email"
+                            value={
+                              formData.email
+                            }
+                            onChange={
+                              handleChange
+                            }
+                            placeholder="you@example.com"
+                            autoComplete="email"
+                            required
+                            className={`${inputClass} pl-10`}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Mobile Number */}
+
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="mobileNumber">
+                          Mobile number
+                        </FieldLabel>
+
+                        <div className="relative">
+                          <Phone
+                            size={18}
+                            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                          />
+
+                          <input
+                            id="mobileNumber"
+                            type="tel"
+                            inputMode="tel"
+                            name="mobileNumber"
+                            value={
+                              formData.mobileNumber
+                            }
+                            onChange={
+                              handleChange
+                            }
+                            placeholder="Enter mobile number"
+                            autoComplete="tel"
+                            required
+                            className={`${inputClass} pl-10`}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <div className="h-px bg-slate-100" />
+
+                  {/* ================= LOCATION ================= */}
+
+                  <section>
+                    <SectionHeader
+                      icon={MapPin}
+                      title="Location information"
+                      description="Find companions and experiences near you."
+                    />
+
+                    <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+                      {/* State */}
+
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="state">
+                          State
+                        </FieldLabel>
+
+                        <select
+                          id="state"
+                          name="state"
+                          value={
+                            formData.state
+                          }
+                          onChange={
+                            handleChange
+                          }
+                          disabled={
+                            statesLoading
+                          }
+                          required
+                          className={
+                            inputClass
+                          }
+                        >
+                          <option value="">
+                            {statesLoading
+                              ? "Loading states..."
+                              : "Select state"}
+                          </option>
+
+                          {states.map(
+                            (state) => (
+                              <option
+                                key={state}
+                                value={state}
+                              >
+                                {state}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+
+                      {/* City */}
+
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="city">
+                          City
+                        </FieldLabel>
+
+                        <select
+                          id="city"
+                          name="city"
+                          value={
+                            formData.city
+                          }
+                          onChange={
+                            handleChange
+                          }
+                          disabled={
+                            !formData.state ||
+                            citiesLoading
+                          }
+                          required
+                          className={
+                            inputClass
+                          }
+                        >
+                          <option value="">
+                            {citiesLoading
+                              ? "Loading cities..."
+                              : !formData.state
+                                ? "Select state first"
+                                : "Select city"}
+                          </option>
+
+                          {cities.map(
+                            (city) => (
+                              <option
+                                key={city}
+                                value={city}
+                              >
+                                {city}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
                     </div>
 
-                    {/* Gallery Photos */}
+                    {/* Current Location */}
 
-                    <div>
+                    <button
+                      type="button"
+                      onClick={
+                        getCurrentLocation
+                      }
+                      disabled={
+                        locationLoading
+                      }
+                      className={`mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border px-3 py-3 text-center text-sm font-bold transition disabled:opacity-60 ${
+                        formData.latitude &&
+                        formData.longitude
+                          ? "border-green-200 bg-green-50 text-green-700 hover:bg-green-100"
+                          : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                      }`}
+                    >
+                      {locationLoading ? (
+                        <LoadingSpinner />
+                      ) : formData.latitude &&
+                        formData.longitude ? (
+                        <CheckCircle2
+                          size={18}
+                          className="shrink-0"
+                        />
+                      ) : (
+                        <LocateFixed
+                          size={18}
+                          className="shrink-0"
+                        />
+                      )}
 
-                      <label
-                        htmlFor="galleryPhotos"
-                        className={labelClass}
-                      >
-                        Gallery photos (maximum 5)
-                      </label>
+                      <span>
+                        {locationLoading
+                          ? "Getting your location..."
+                          : formData.latitude &&
+                              formData.longitude
+                            ? "Location captured"
+                            : "Share current location"}
+                      </span>
+                    </button>
 
-                      <input
-                        id="galleryPhotos"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        multiple
-                        onChange={handleGalleryPhotosChange}
-                        className={fileInputClass}
+                    {formData.latitude &&
+                      formData.longitude && (
+                        <div className="mt-2 flex items-center gap-1.5 text-xs font-medium text-green-600">
+                          <CheckCircle2
+                            size={14}
+                            className="shrink-0"
+                          />
+
+                          Location coordinates
+                          captured successfully.
+                        </div>
+                      )}
+
+                    <div className="mt-3 flex items-start gap-2 text-xs leading-5 text-slate-400">
+                      <Info
+                        size={15}
+                        className="mt-0.5 shrink-0"
                       />
 
-                      <p className="mt-1 text-xs text-slate-400">
-                        Select up to 5 images.
+                      <p>
+                        Your location is used for
+                        relevant local discovery.
+                        Browser permission is
+                        required.
                       </p>
+                    </div>
+                  </section>
 
-                      {galleryPhotoFiles.length > 0 && (
+                  <div className="h-px bg-slate-100" />
 
-                        <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5">
+                  {/* ================= CUSTOMER PHOTOS ================= */}
 
-                          {galleryPhotoFiles.map(
-                            (file, index) => (
+                  <section>
+                    <SectionHeader
+                      icon={Images}
+                      title="Photos and verification"
+                      description="Add your profile picture, gallery photos and verification selfie."
+                    />
 
-                              <div
-                                key={`${file.name}-${index}`}
-                                className="relative"
-                              >
+                    <div className="space-y-5">
+                      {/* ================= PROFILE PICTURE ================= */}
 
-                                <img
-                                  src={URL.createObjectURL(
-                                    file
-                                  )}
-                                  alt={`Gallery preview ${index + 1}`}
-                                  className="aspect-square w-full rounded-lg object-cover"
+                      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5">
+                        <FieldLabel htmlFor="profilePhoto">
+                          Profile picture
+                        </FieldLabel>
+
+                        <input
+                          ref={
+                            profileInputRef
+                          }
+                          id="profilePhoto"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={
+                            handleProfilePhotoChange
+                          }
+                          className="sr-only"
+                        />
+
+                        <div className="flex flex-col items-center gap-4 min-[380px]:flex-row">
+                          {/* Profile Preview */}
+
+                          <div className="relative h-24 w-24 shrink-0 sm:h-28 sm:w-28">
+                            {profilePhotoFile ? (
+                              <>
+                                <ImagePreview
+                                  file={
+                                    profilePhotoFile
+                                  }
+                                  alt="Profile preview"
+                                  className="h-full w-full rounded-2xl border border-slate-200 object-cover"
                                 />
 
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setGalleryPhotoFiles(
-                                      (prev) =>
-                                        prev.filter(
-                                          (_, fileIndex) =>
-                                            fileIndex !== index
-                                        )
-                                    )
+                                  onClick={
+                                    handleRemoveProfilePhoto
                                   }
-                                  className="absolute -right-2 -top-2 rounded-full bg-white p-1 text-red-500 shadow"
-                                  aria-label={`Remove gallery photo ${index + 1}`}
+                                  aria-label="Remove profile picture"
+                                  className="absolute -right-1 -top-1 flex h-9 w-9 items-center justify-center rounded-full bg-white text-red-500 shadow-md hover:bg-red-50"
                                 >
-                                  <X size={14} />
+                                  <X size={17} />
                                 </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  profileInputRef.current?.click()
+                                }
+                                aria-label="Upload profile picture"
+                                className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50 text-blue-500 transition hover:bg-blue-100"
+                              >
+                                <UserRound
+                                  size={31}
+                                />
 
-                              </div>
+                                <Plus size={17} />
+                              </button>
+                            )}
+                          </div>
 
-                            )
-                          )}
+                          {/* Profile Upload Info */}
 
+                          <div className="w-full min-w-0 flex-1 text-center min-[380px]:text-left">
+                            <p className="text-sm font-bold text-slate-800">
+                              {profilePhotoFile
+                                ? "Profile photo added"
+                                : "Upload profile photo"}
+                            </p>
+
+                            {profilePhotoFile ? (
+                              <>
+                                <p
+                                  title={
+                                    profilePhotoFile.name
+                                  }
+                                  className="mt-1 truncate text-xs text-slate-500"
+                                >
+                                  {
+                                    profilePhotoFile.name
+                                  }
+                                </p>
+
+                                <p className="mt-1 text-[11px] text-slate-400">
+                                  {formatFileSize(
+                                    profilePhotoFile.size
+                                  )}
+                                </p>
+                              </>
+                            ) : (
+                              <p className="mt-1 text-xs leading-5 text-slate-500">
+                                Choose a clear photo
+                                of yourself.
+                              </p>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                profileInputRef.current?.click()
+                              }
+                              className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-blue-50 px-3 py-2.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100 min-[380px]:w-auto"
+                            >
+                              <UploadCloud
+                                size={16}
+                              />
+
+                              {profilePhotoFile
+                                ? "Change photo"
+                                : "Choose photo"}
+                            </button>
+                          </div>
                         </div>
 
-                      )}
+                        <p className="mt-3 text-[11px] leading-5 text-slate-400">
+                          Supported formats:
+                          JPG, PNG and WEBP.
+                        </p>
+                      </div>
 
-                    </div>
+                      {/* ================= MULTIPLE GALLERY PHOTOS ================= */}
 
-                    {/* Live Selfie */}
+                      <div
+                        id="gallery-section"
+                        className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5"
+                      >
+                        {/* Gallery Heading */}
 
-                    <div>
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <label
+                              htmlFor="galleryPhotos"
+                              className="text-sm font-bold text-slate-800"
+                            >
+                              Gallery photos
 
-                      <label className={labelClass}>
-                        Live verification selfie *
-                      </label>
+                              <span className="ml-1 text-red-500">
+                                *
+                              </span>
+                            </label>
 
-                      {selfieFile ? (
+                            <p className="mt-1 text-[11px] text-slate-500">
+                              Minimum 1, maximum 5
+                              photos
+                            </p>
+                          </div>
 
-                        <div className="flex items-center gap-3 rounded-xl border border-green-200 bg-green-50 p-3">
+                          {/* Gallery Counter */}
 
-                          <CheckCircle2
-                            size={22}
-                            className="text-green-600"
+                          <span
+                            className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${
+                              galleryCount ===
+                              MAX_GALLERY_PHOTOS
+                                ? "bg-green-50 text-green-700"
+                                : "bg-blue-50 text-blue-700"
+                            }`}
+                          >
+                            {galleryCount}/
+                            {MAX_GALLERY_PHOTOS}
+                          </span>
+                        </div>
+
+                        {/* Progress Bar */}
+
+                        <div
+                          role="progressbar"
+                          aria-label="Gallery photo count"
+                          aria-valuemin={0}
+                          aria-valuemax={
+                            MAX_GALLERY_PHOTOS
+                          }
+                          aria-valuenow={
+                            galleryCount
+                          }
+                          className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-100"
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              galleryCount ===
+                              MAX_GALLERY_PHOTOS
+                                ? "bg-green-500"
+                                : "bg-linear-to-r from-blue-500 to-violet-500"
+                            }`}
+                            style={{
+                              width: `${galleryProgress}%`,
+                            }}
+                          />
+                        </div>
+
+                        {/* Hidden Multiple Input */}
+
+                        <input
+                          ref={
+                            galleryInputRef
+                          }
+                          id="galleryPhotos"
+                          name="galleryPhotos"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          multiple
+                          onChange={
+                            handleGalleryPhotosChange
+                          }
+                          disabled={
+                            galleryCount >=
+                              MAX_GALLERY_PHOTOS ||
+                            isRegistering
+                          }
+                          className="sr-only"
+                        />
+
+                        {/* Empty Gallery Upload Area */}
+
+                        {galleryCount === 0 && (
+                          <button
+                            type="button"
+                            onClick={
+                              openGalleryPicker
+                            }
+                            className="mt-4 flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/50 px-3 py-7 text-center transition hover:border-blue-400 hover:bg-blue-50 active:scale-[0.99] sm:py-9"
+                          >
+                            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-blue-600">
+                              <UploadCloud
+                                size={26}
+                              />
+                            </div>
+
+                            <p className="mt-3 text-sm font-bold text-blue-700">
+                              Tap to upload photos
+                            </p>
+
+                            <p className="mt-1 text-xs leading-5 text-slate-500">
+                              Select multiple photos
+                              at once or add them
+                              one by one.
+                            </p>
+
+                            <span className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white">
+                              <ImagePlus
+                                size={16}
+                              />
+
+                              Choose photos
+                            </span>
+                          </button>
+                        )}
+
+                        {/* Selected Gallery Images */}
+
+                        {galleryCount > 0 && (
+                          <div className="mt-4 grid min-w-0 grid-cols-2 gap-3 min-[380px]:grid-cols-3 sm:grid-cols-4 xl:grid-cols-5">
+                            {galleryPhotoFiles.map(
+                              (file, index) => (
+                                <GalleryImageCard
+                                  key={getFileKey(
+                                    file
+                                  )}
+                                  file={file}
+                                  index={index}
+                                  disabled={
+                                    isRegistering
+                                  }
+                                  onRemove={() =>
+                                    handleRemoveGalleryPhoto(
+                                      index
+                                    )
+                                  }
+                                />
+                              )
+                            )}
+
+                            {/* Add More Photos */}
+
+                            {galleryCount <
+                              MAX_GALLERY_PHOTOS && (
+                              <button
+                                type="button"
+                                onClick={
+                                  openGalleryPicker
+                                }
+                                className="flex aspect-square min-w-0 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-200 bg-blue-50/50 p-2 text-blue-600 transition hover:border-blue-500 hover:bg-blue-50 active:scale-95"
+                              >
+                                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100">
+                                  <ImagePlus
+                                    size={22}
+                                  />
+                                </div>
+
+                                <span className="text-center text-xs font-bold">
+                                  Add more
+                                </span>
+
+                                <span className="text-center text-[10px] text-blue-400">
+                                  {
+                                    remainingGallerySlots
+                                  }{" "}
+                                  left
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Gallery Actions */}
+
+                        {galleryCount > 0 && (
+                          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-green-600">
+                              <CheckCircle2
+                                size={15}
+                                className="shrink-0"
+                              />
+
+                              {galleryCount}{" "}
+                              photo(s) selected
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={
+                                handleClearGallery
+                              }
+                              className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold text-red-500 transition hover:bg-red-50"
+                            >
+                              <X size={14} />
+
+                              Remove all
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Gallery Instructions */}
+
+                        <div
+                          aria-live="polite"
+                          className="mt-3 space-y-2"
+                        >
+                          {galleryCount === 0 ? (
+                            <p className="flex items-start gap-1.5 text-xs font-medium leading-5 text-amber-600">
+                              <Info
+                                size={14}
+                                className="mt-0.5 shrink-0"
+                              />
+
+                              At least 1 gallery
+                              photo is required.
+                            </p>
+                          ) : galleryCount ===
+                            MAX_GALLERY_PHOTOS ? (
+                            <p className="flex items-start gap-1.5 text-xs font-medium leading-5 text-green-600">
+                              <CheckCircle2
+                                size={15}
+                                className="mt-0.5 shrink-0"
+                              />
+
+                              Maximum 5 photos
+                              added successfully.
+                            </p>
+                          ) : (
+                            <p className="text-xs leading-5 text-slate-500">
+                              You can add{" "}
+                              {
+                                remainingGallerySlots
+                              }{" "}
+                              more photo(s).
+                            </p>
+                          )}
+
+                          <p className="text-[11px] leading-5 text-slate-400">
+                            Supported formats:
+                            JPG, PNG and WEBP.
+                            Use clear and recent
+                            photos.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* ================= LIVE SELFIE ================= */}
+
+                      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-sm font-bold text-slate-800">
+                            Live verification
+                            selfie
+
+                            <span className="ml-1 text-red-500">
+                              *
+                            </span>
+                          </label>
+
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-500">
+                            <LockKeyhole
+                              size={11}
+                            />
+
+                            Private
+                          </span>
+                        </div>
+
+                        {selfieFile ? (
+                          /* Captured Selfie */
+
+                          <div className="flex min-w-0 items-center gap-3 rounded-xl border border-green-200 bg-green-50 p-3">
+                            <ImagePreview
+                              file={
+                                selfieFile
+                              }
+                              alt="Verification selfie"
+                              className="h-16 w-16 shrink-0 rounded-xl object-cover sm:h-20 sm:w-20"
+                            />
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <CheckCircle2
+                                  size={16}
+                                  className="shrink-0 text-green-600"
+                                />
+
+                                <p className="text-xs font-bold text-green-800 sm:text-sm">
+                                  Selfie captured
+                                </p>
+                              </div>
+
+                              <p className="mt-1 text-[11px] leading-5 text-green-700">
+                                Verification photo
+                                ready.
+                              </p>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelfieFile(
+                                    null
+                                  )
+                                }
+                                className="mt-1 min-h-9 text-xs font-bold text-blue-600"
+                              >
+                                Retake selfie
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelfieFile(
+                                  null
+                                )
+                              }
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-red-500 hover:bg-red-100"
+                              aria-label="Remove selfie"
+                            >
+                              <X size={18} />
+                            </button>
+                          </div>
+                        ) : !cameraOpen ? (
+                          /* Open Camera */
+
+                          <div className="rounded-xl border border-dashed border-blue-200 bg-blue-50/40 p-4 text-center">
+                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-blue-600">
+                              <Camera
+                                size={25}
+                              />
+                            </div>
+
+                            <p className="mt-3 text-sm font-bold text-slate-800">
+                              Capture a live
+                              selfie
+                            </p>
+
+                            <p className="mt-1 text-xs leading-5 text-slate-500">
+                              Position your face
+                              clearly in the
+                              camera.
+                            </p>
+
+                            <button
+                              type="button"
+                              onClick={
+                                startCamera
+                              }
+                              disabled={
+                                cameraLoading
+                              }
+                              className={`${secondaryButtonClass} mt-4`}
+                            >
+                              {cameraLoading ? (
+                                <LoadingSpinner />
+                              ) : (
+                                <Camera
+                                  size={18}
+                                  className="shrink-0"
+                                />
+                              )}
+
+                              {cameraLoading
+                                ? "Opening camera..."
+                                : "Open camera"}
+                            </button>
+                          </div>
+                        ) : (
+                          /* Live Camera Preview */
+
+                          <div className="space-y-3">
+                            <div className="relative overflow-hidden rounded-xl bg-slate-900">
+                              <video
+                                ref={
+                                  videoRef
+                                }
+                                autoPlay
+                                playsInline
+                                muted
+                                className="aspect-4/3 max-h-80 w-full object-contain"
+                              />
+
+                              <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-1.5 text-[10px] font-semibold text-white">
+                                <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+
+                                LIVE
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-[1fr_auto]">
+                              <button
+                                type="button"
+                                onClick={
+                                  captureSelfie
+                                }
+                                className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-3 text-sm font-bold text-white hover:bg-blue-700"
+                              >
+                                <Camera
+                                  size={17}
+                                />
+
+                                Capture selfie
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={
+                                  stopCamera
+                                }
+                                className="min-h-12 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="mt-3 flex items-start gap-2 text-[11px] leading-5 text-slate-400">
+                          <ShieldCheck
+                            size={15}
+                            className="mt-0.5 shrink-0"
                           />
 
-                          <div className="min-w-0 flex-1">
+                          <p>
+                            Your selfie is
+                            collected for identity
+                            verification and should
+                            be stored privately.
+                            Camera access requires
+                            HTTPS or localhost and
+                            your permission.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
 
-                            <p className="text-sm font-semibold text-green-800">
-                              Selfie captured
-                            </p>
+                  <div className="h-px bg-slate-100" />
 
-                            <p className="truncate text-xs text-green-700">
-                              {selfieFile.name}
-                            </p>
+                  {/* ================= SECURITY ================= */}
 
-                          </div>
+                  <section>
+                    <SectionHeader
+                      icon={LockKeyhole}
+                      title="Account security"
+                      description="Create a strong password for your account."
+                    />
+
+                    <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+                      {/* Password */}
+
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="password">
+                          Password
+                        </FieldLabel>
+
+                        <div className="relative">
+                          <input
+                            id="password"
+                            type={
+                              showPassword
+                                ? "text"
+                                : "password"
+                            }
+                            name="password"
+                            value={
+                              formData.password
+                            }
+                            onChange={
+                              handleChange
+                            }
+                            placeholder="Create password"
+                            autoComplete="new-password"
+                            minLength={8}
+                            required
+                            className={`${inputClass} pr-12`}
+                          />
 
                           <button
                             type="button"
                             onClick={() =>
-                              setSelfieFile(null)
+                              setShowPassword(
+                                (prev) => !prev
+                              )
                             }
-                            className="rounded-lg p-2 text-red-500 hover:bg-red-100"
-                            aria-label="Remove selfie"
+                            aria-label={
+                              showPassword
+                                ? "Hide password"
+                                : "Show password"
+                            }
+                            className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:text-blue-600"
                           >
-                            <X size={17} />
-                          </button>
-
-                        </div>
-
-                      ) : (
-
-                        <div className="space-y-3">
-
-                          {!cameraOpen ? (
-
-                            <button
-                              type="button"
-                              onClick={startCamera}
-                              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700 transition hover:bg-blue-100"
-                            >
-                              <Camera size={18} />
-                              Open camera and capture selfie
-                            </button>
-
-                          ) : (
-
-                            <div className="space-y-3">
-
-                              <video
-                                ref={videoRef}
-                                autoPlay
-                                playsInline
-                                muted
-                                className="max-h-72 w-full rounded-xl bg-slate-900 object-cover"
+                            {showPassword ? (
+                              <EyeOff
+                                size={18}
                               />
-
-                              <div className="flex gap-3">
-
-                                <button
-                                  type="button"
-                                  onClick={captureSelfie}
-                                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white hover:bg-blue-700"
-                                >
-                                  <Camera size={17} />
-                                  Capture selfie
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={stopCamera}
-                                  className="min-h-11 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
-                                >
-                                  Cancel
-                                </button>
-
-                              </div>
-
-                            </div>
-
-                          )}
-
+                            ) : (
+                              <Eye size={18} />
+                            )}
+                          </button>
                         </div>
 
-                      )}
-
-                      <p className="mt-2 text-xs leading-5 text-slate-400">
-                        Your selfie is collected for identity
-                        verification and should be stored
-                        privately. Camera access requires HTTPS
-                        or localhost and your permission.
-                      </p>
-
-                    </div>
-
-                  </div>
-
-                </section>
-
-                <div className="h-px bg-slate-100" />
-
-                {/* Password Section */}
-
-                <section>
-
-                  <h3 className={sectionTitle}>
-                    <LockKeyhole
-                      size={19}
-                      className="text-blue-600"
-                    />
-                    Security
-                  </h3>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-
-                    <div>
-
-                      <label
-                        htmlFor="password"
-                        className={labelClass}
-                      >
-                        Password *
-                      </label>
-
-                      <div className="relative">
-
-                        <input
-                          id="password"
-                          type={
-                            showPassword
-                              ? "text"
-                              : "password"
-                          }
-                          name="password"
-                          value={formData.password}
-                          onChange={handleChange}
-                          placeholder="Create password"
-                          autoComplete="new-password"
-                          minLength={8}
-                          required
-                          className={`${inputClass} pr-11`}
-                        />
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setShowPassword(!showPassword)
-                          }
-                          aria-label={
-                            showPassword
-                              ? "Hide password"
-                              : "Show password"
-                          }
-                          className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400"
-                        >
-
-                          {showPassword ? (
-                            <EyeOff size={18} />
-                          ) : (
-                            <Eye size={18} />
-                          )}
-
-                        </button>
-
+                        <p className="mt-2 text-[11px] text-slate-400">
+                          Minimum 8 characters.
+                        </p>
                       </div>
 
-                    </div>
+                      {/* Confirm Password */}
 
-                    <div>
+                      <div className="min-w-0">
+                        <FieldLabel htmlFor="confirmPassword">
+                          Confirm password
+                        </FieldLabel>
 
-                      <label
-                        htmlFor="confirmPassword"
-                        className={labelClass}
-                      >
-                        Confirm password *
-                      </label>
+                        <div className="relative">
+                          <input
+                            id="confirmPassword"
+                            type={
+                              showConfirmPassword
+                                ? "text"
+                                : "password"
+                            }
+                            name="confirmPassword"
+                            value={
+                              formData.confirmPassword
+                            }
+                            onChange={
+                              handleChange
+                            }
+                            placeholder="Confirm password"
+                            autoComplete="new-password"
+                            minLength={8}
+                            required
+                            className={`${inputClass} pr-12`}
+                          />
 
-                      <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShowConfirmPassword(
+                                (prev) => !prev
+                              )
+                            }
+                            aria-label={
+                              showConfirmPassword
+                                ? "Hide password"
+                                : "Show password"
+                            }
+                            className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:text-blue-600"
+                          >
+                            {showConfirmPassword ? (
+                              <EyeOff
+                                size={18}
+                              />
+                            ) : (
+                              <Eye size={18} />
+                            )}
+                          </button>
+                        </div>
 
-                        <input
-                          id="confirmPassword"
-                          type={
-                            showConfirmPassword
-                              ? "text"
-                              : "password"
-                          }
-                          name="confirmPassword"
-                          value={formData.confirmPassword}
-                          onChange={handleChange}
-                          placeholder="Confirm password"
-                          autoComplete="new-password"
-                          minLength={8}
-                          required
-                          className={`${inputClass} pr-11`}
-                        />
+                        {formData.confirmPassword && (
+                          <p
+                            className={`mt-2 flex items-center gap-1 text-[11px] font-medium ${
+                              formData.password ===
+                              formData.confirmPassword
+                                ? "text-green-600"
+                                : "text-red-500"
+                            }`}
+                          >
+                            {formData.password ===
+                            formData.confirmPassword ? (
+                              <>
+                                <CheckCircle2
+                                  size={13}
+                                />
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setShowConfirmPassword(
-                              !showConfirmPassword
-                            )
-                          }
-                          aria-label={
-                            showConfirmPassword
-                              ? "Hide password"
-                              : "Show password"
-                          }
-                          className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400"
-                        >
+                                Passwords match
+                              </>
+                            ) : (
+                              <>
+                                <X size={13} />
 
-                          {showConfirmPassword ? (
-                            <EyeOff size={18} />
-                          ) : (
-                            <Eye size={18} />
-                          )}
-
-                        </button>
-
+                                Passwords do not
+                                match
+                              </>
+                            )}
+                          </p>
+                        )}
                       </div>
-
                     </div>
+                  </section>
 
+                  {/* ================= TERMS ================= */}
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4">
+                    <label className="flex cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        name="acceptTerms"
+                        checked={
+                          formData.acceptTerms
+                        }
+                        onChange={
+                          handleChange
+                        }
+                        required
+                        className="mt-1 h-5 w-5 shrink-0 rounded accent-blue-600"
+                      />
+
+                      <span className="text-xs leading-6 text-slate-600">
+                        I confirm that I am at
+                        least 18 years old and
+                        agree to the{" "}
+
+                        <Link
+                          href="/terms"
+                          className="font-bold text-blue-600 hover:underline"
+                        >
+                          Terms of Service
+                        </Link>
+
+                        {" "}and{" "}
+
+                        <Link
+                          href="/privacy"
+                          className="font-bold text-blue-600 hover:underline"
+                        >
+                          Privacy Policy
+                        </Link>
+                        .
+                      </span>
+                    </label>
                   </div>
+                </fieldset>
 
-                </section>
-
-                {/* Terms and Conditions */}
-
-                <label className="flex cursor-pointer items-start gap-3">
-
-                  <input
-                    type="checkbox"
-                    name="acceptTerms"
-                    checked={formData.acceptTerms}
-                    onChange={handleChange}
-                    required
-                    className="mt-1 h-4 w-4 shrink-0 rounded accent-blue-600"
-                  />
-
-                  <span className="text-xs leading-6 text-slate-500">
-
-                    I confirm that I am at least 18 years old
-                    and agree to the{" "}
-
-                    <Link
-                      href="/terms"
-                      className="font-bold text-blue-600"
-                    >
-                      Terms of Service
-                    </Link>
-
-                    {" "}and{" "}
-
-                    <Link
-                      href="/privacy"
-                      className="font-bold text-blue-600"
-                    >
-                      Privacy Policy
-                    </Link>
-
-                    .
-
-                  </span>
-
-                </label>
-
-                {/* Register Button */}
+                {/* ================= REGISTER BUTTON ================= */}
 
                 <button
                   type="submit"
-                  disabled={isRegistering}
+                  disabled={
+                    isRegistering ||
+                    cameraLoading ||
+                    locationLoading
+                  }
                   className={buttonClass}
                 >
-
                   {isRegistering ? (
-
                     <>
-                      <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                      <LoadingSpinner />
 
                       Creating account...
                     </>
-
                   ) : (
-
                     <>
                       Create account
-                      <ArrowRight size={18} />
+
+                      <ArrowRight
+                        size={18}
+                        className="shrink-0"
+                      />
                     </>
-
                   )}
-
                 </button>
 
-                <p className="text-center text-sm text-slate-600">
+                {/* Login Link */}
 
+                <p className="text-center text-sm leading-6 text-slate-600">
                   Already have an account?{" "}
 
                   <Link
@@ -1837,75 +3100,82 @@ export default function RegisterPage() {
                   >
                     Login
                   </Link>
-
                 </p>
 
-                <div className="flex items-center justify-center gap-2 text-xs text-slate-400">
+                {/* Security Note */}
 
-                  <ShieldCheck size={16} />
+                <div className="flex items-center justify-center gap-2 text-center text-xs leading-5 text-slate-400">
+                  <ShieldCheck
+                    size={16}
+                    className="shrink-0"
+                  />
 
-                  Your personal information is protected.
-
+                  Your personal information
+                  should be kept secure.
                 </div>
-
               </form>
-
             )}
 
           {/* ================= OTP VERIFICATION ================= */}
 
           {showOtpForm && (
-
             <form
-              onSubmit={handleVerifyOtp}
-              onInvalid={handleInvalid}
+              onSubmit={
+                handleVerifyOtp
+              }
+              onInvalid={
+                handleInvalid
+              }
               className="space-y-5 sm:space-y-6"
             >
+              {/* OTP Icon */}
 
-              <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
+              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-blue-50 text-blue-600">
+                <Mail size={36} />
+              </div>
 
+              {/* Email Info */}
+
+              <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4">
                 <div className="flex items-start gap-3">
-
                   <Mail
                     size={20}
                     className="mt-0.5 shrink-0 text-blue-600"
                   />
 
-                  <div>
-
+                  <div className="min-w-0">
                     <p className="text-sm font-bold text-blue-900">
                       Verification code sent
                     </p>
 
-                    <p className="mt-1 break-all text-sm text-blue-700">
-                      Please check your inbox at{" "}
-                      {formData.email}
+                    <p className="mt-1 break-all text-sm leading-6 text-blue-700">
+                      Please check your inbox
+                      at{" "}
+
+                      <span className="font-semibold">
+                        {formData.email}
+                      </span>
                     </p>
-
                   </div>
-
                 </div>
-
               </div>
 
-              <div>
+              {/* OTP Input */}
 
-                <label
-                  htmlFor="otp"
-                  className="mb-3 block text-sm font-semibold text-slate-700"
-                >
+              <div>
+                <FieldLabel htmlFor="otp">
                   Enter 6-digit OTP
-                </label>
+                </FieldLabel>
 
                 <div className="relative">
-
                   <KeyRound
                     size={19}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
                   />
 
                   <input
                     id="otp"
+                    name="otp"
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
@@ -1918,120 +3188,265 @@ export default function RegisterPage() {
                           .slice(0, 6)
                       );
                     }}
-                    placeholder="Enter OTP"
+                    placeholder="000000"
                     required
-                    className={`${inputClass} pl-12 text-center text-xl font-bold tracking-[0.5em]`}
+                    disabled={
+                      isVerifyingOtp
+                    }
+                    className={`${inputClass} min-h-16 pl-10 pr-4 text-center text-xl font-bold tracking-[0.35em] sm:text-2xl sm:tracking-[0.5em]`}
                   />
-
                 </div>
 
-                <p className="mt-2 text-xs text-slate-400">
-                  Enter the 6-digit code sent to your email
-                  address.
+                <p className="mt-2 text-xs leading-5 text-slate-400">
+                  Enter the 6-digit code sent
+                  to your email address.
                 </p>
-
               </div>
+
+              {/* Verify Button */}
 
               <button
                 type="submit"
                 disabled={
-                  isVerifyingOtp || otp.length !== 6
+                  isVerifyingOtp ||
+                  otp.length !== 6
                 }
                 className={buttonClass}
               >
-
                 {isVerifyingOtp ? (
-
                   <>
-                    <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    <LoadingSpinner />
 
                     Verifying email...
                   </>
-
                 ) : (
-
                   <>
                     Verify Email
+
                     <ArrowRight size={18} />
                   </>
-
                 )}
-
               </button>
 
-              <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-center">
+              {/* Resend OTP */}
 
-                <p className="text-sm text-slate-500">
-                  Didn't receive the verification code?
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-center">
+                <p className="text-sm leading-6 text-slate-500">
+                  Didn't receive the
+                  verification code?
                 </p>
 
                 <button
                   type="button"
-                  onClick={handleResendOtp}
-                  disabled={isResendingOtp}
-                  className="mt-2 inline-flex items-center gap-2 text-sm font-bold text-blue-600 hover:text-violet-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={
+                    handleResendOtp
+                  }
+                  disabled={
+                    isResendingOtp ||
+                    isVerifyingOtp
+                  }
+                  className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-blue-600 hover:text-violet-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-
                   <RefreshCw
-                    size={15}
+                    size={16}
                     className={
-                      isResendingOtp ? "animate-spin" : ""
+                      isResendingOtp
+                        ? "animate-spin"
+                        : ""
                     }
                   />
 
                   {isResendingOtp
                     ? "Sending OTP..."
                     : "Resend OTP"}
-
                 </button>
-
               </div>
+
+              {/* Back to Registration */}
 
               <button
                 type="button"
+                disabled={
+                  isVerifyingOtp ||
+                  isResendingOtp
+                }
                 onClick={() => {
                   setShowOtpForm(false);
                   setOtp("");
                 }}
-                className="w-full text-sm font-semibold text-slate-500 hover:text-slate-800"
+                className="flex min-h-11 w-full items-center justify-center gap-2 text-sm font-semibold text-slate-500 hover:text-blue-600 disabled:opacity-50"
               >
+                <ArrowLeft size={17} />
+
                 Back to registration
               </button>
-
             </form>
-
           )}
+
+          {/* ================= PAYMENT SCREEN ================= */}
+
+          {isPaymentPending &&
+            !isPaymentCompleted && (
+              <div className="space-y-6 text-center">
+                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-blue-50 text-blue-600">
+                  <ShieldCheck size={40} />
+                </div>
+
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1.5 text-xs font-bold text-green-700">
+                    <CheckCircle2 size={15} />
+
+                    Email verified
+                  </span>
+
+                  <h3 className="mt-4 text-xl font-extrabold text-slate-900 sm:text-2xl">
+                    Complete Your
+                    Registration
+                  </h3>
+
+                  <p className="mt-3 text-sm leading-6 text-slate-500">
+                    Your email has been
+                    verified. Complete the
+                    one-time registration
+                    verification payment to
+                    activate your account.
+                  </p>
+                </div>
+
+                {/* Payment Amount */}
+
+                <div className="rounded-2xl border border-blue-100 bg-linear-to-br from-blue-50 to-violet-50 p-5 sm:p-7">
+                  <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-white text-blue-600 shadow-sm">
+                    <CreditCard size={21} />
+                  </div>
+
+                  <p className="mt-3 text-sm font-medium text-blue-700">
+                    Registration Verification
+                    Charge
+                  </p>
+
+                  <p className="mt-3 text-4xl font-extrabold tracking-tight text-slate-900">
+                    ₹10
+                  </p>
+
+                  <p className="mt-2 text-xs text-slate-500">
+                    One-time payment
+                  </p>
+                </div>
+
+                {/* Payment Button */}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleRegistrationPayment(
+                      pendingRegistrationId
+                    )
+                  }
+                  disabled={
+                    paymentBusy ||
+                    !pendingRegistrationId
+                  }
+                  className={buttonClass}
+                >
+                  {paymentBusy ? (
+                    <>
+                      <LoadingSpinner />
+
+                      {isVerifyingPayment
+                        ? "Verifying payment..."
+                        : "Processing..."}
+                    </>
+                  ) : (
+                    <>
+                      Pay ₹10 & Complete
+                      Registration
+
+                      <ArrowRight
+                        size={18}
+                        className="shrink-0"
+                      />
+                    </>
+                  )}
+                </button>
+
+                <div className="flex items-center justify-center gap-2 text-xs leading-5 text-slate-400">
+                  <LockKeyhole
+                    size={14}
+                    className="shrink-0"
+                  />
+
+                  Secure payment powered by
+                  Razorpay.
+                </div>
+              </div>
+            )}
 
           {/* ================= SUCCESS SCREEN ================= */}
 
           {isEmailVerified && (
-
             <div className="space-y-6 text-center">
-
-              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-green-50 text-green-600">
-                <CheckCircle2 size={42} />
+              <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full border-8 border-green-50 bg-green-100 text-green-600">
+                <CheckCircle2 size={44} />
               </div>
 
               <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1.5 text-xs font-bold text-green-700">
+                  <ShieldCheck size={14} />
 
-                <h3 className="text-xl font-extrabold text-slate-900">
-                  Registration completed successfully!
+                  Registration complete
+                </span>
+
+                <h3 className="mt-4 text-xl font-extrabold text-slate-900 sm:text-2xl">
+                  Registration completed
+                  successfully!
                 </h3>
 
-                <p className="mt-3 text-sm leading-6 text-slate-500">
-
+                <p className="mt-3 break-words text-sm leading-7 text-slate-500">
                   Your email address{" "}
 
-                  <span className="font-semibold text-slate-700">
+                  <span className="break-all font-semibold text-slate-700">
                     {formData.email}
                   </span>
 
-                  {" "}has been verified. Your registration
-                  and ₹10 verification payment have been
-                  completed successfully.
+                  {" "}has been verified.
 
+                  {registrationPaymentRequired
+                    ? " Your registration and ₹10 verification payment have been completed successfully."
+                    : " Your account is ready to use."}
                 </p>
+              </div>
 
+              <div className="space-y-3 rounded-2xl border border-green-100 bg-green-50/50 p-4 text-left">
+                <div className="flex items-center gap-2 text-sm font-medium text-green-700">
+                  <CheckCircle2
+                    size={17}
+                    className="shrink-0"
+                  />
+
+                  Account created
+                </div>
+
+                <div className="flex items-center gap-2 text-sm font-medium text-green-700">
+                  <CheckCircle2
+                    size={17}
+                    className="shrink-0"
+                  />
+
+                  Email verified
+                </div>
+
+                {registrationPaymentRequired && (
+                  <div className="flex items-center gap-2 text-sm font-medium text-green-700">
+                    <CheckCircle2
+                      size={17}
+                      className="shrink-0"
+                    />
+
+                    Registration payment
+                    completed
+                  </div>
+                )}
               </div>
 
               <Link
@@ -2039,99 +3454,38 @@ export default function RegisterPage() {
                 className={buttonClass}
               >
                 Continue to Login
+
                 <ArrowRight size={18} />
               </Link>
-
             </div>
-
           )}
 
-          {/* ================= PAYMENT SCREEN ================= */}
+          {/* ================= MOBILE FOOTER ================= */}
 
-          {isPaymentPending && !isPaymentCompleted && (
+          <div className="mt-8 border-t border-slate-100 pb-[env(safe-area-inset-bottom)] pt-5 text-center lg:hidden">
+            <p className="text-[11px] leading-5 text-slate-400">
+              For adults aged 18+ only.
+              Non-sexual companionship.
+            </p>
 
-            <div className="space-y-6 text-center">
-
-              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-blue-50 text-blue-600">
-                <ShieldCheck size={42} />
-              </div>
-
-              <div>
-
-                <h3 className="text-xl font-extrabold text-slate-900">
-                  Complete Your Registration
-                </h3>
-
-                <p className="mt-3 text-sm leading-6 text-slate-500">
-                  Your email has been verified. Complete the
-                  one-time registration verification payment
-                  to activate your account.
-                </p>
-
-              </div>
-
-              <div className="rounded-xl border border-blue-100 bg-blue-50 p-5">
-
-                <p className="text-sm font-medium text-blue-700">
-                  Registration Verification Charge
-                </p>
-
-                <p className="mt-2 text-3xl font-extrabold text-slate-900">
-                  ₹10
-                </p>
-
-                <p className="mt-1 text-xs text-slate-500">
-                  One-time payment
-                </p>
-
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  handleRegistrationPayment(
-                    pendingRegistrationId
-                  )
-                }
-                disabled={
-                  isCreatingOrder ||
-                  isVerifyingPayment ||
-                  !pendingRegistrationId
-                }
-                className={buttonClass}
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-500">
+              <Link
+                href="/terms"
+                className="hover:text-blue-600"
               >
+                Terms of Service
+              </Link>
 
-                {isCreatingOrder || isVerifyingPayment ? (
-
-                  <>
-                    <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-
-                    Processing...
-                  </>
-
-                ) : (
-
-                  <>
-                    Pay ₹10 & Complete Registration
-                    <ArrowRight size={18} />
-                  </>
-
-                )}
-
-              </button>
-
-              <p className="text-xs text-slate-400">
-                Secure payment powered by Razorpay.
-              </p>
-
+              <Link
+                href="/privacy"
+                className="hover:text-blue-600"
+              >
+                Privacy Policy
+              </Link>
             </div>
-
-          )}
-
+          </div>
         </div>
-
       </div>
-
     </main>
   );
 }

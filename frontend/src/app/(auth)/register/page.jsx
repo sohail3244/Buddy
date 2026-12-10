@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import toast from "react-hot-toast";
 
@@ -89,6 +90,10 @@ const loadRazorpayScript = () => {
 };
 
 export default function RegisterPage() {
+  const router = useRouter();
+  const registrationPaymentRequired =
+    process.env.NEXT_PUBLIC_REGISTRATION_PAYMENT_REQUIRED !== "false";
+
   // ==================== STATES ====================
 
   const [showPassword, setShowPassword] = useState(false);
@@ -767,6 +772,16 @@ export default function RegisterPage() {
 
       setPendingRegistrationId(registrationId);
       setShowOtpForm(false);
+
+      if (!registrationPaymentRequired) {
+        setIsEmailVerified(true);
+        setIsPaymentPending(false);
+        setIsPaymentCompleted(true);
+        toast.success("Registration completed successfully.");
+        router.replace("/login");
+        return;
+      }
+
       setIsPaymentPending(true);
       setIsEmailVerified(false);
 

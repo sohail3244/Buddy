@@ -8,6 +8,7 @@ import {
   createRegistrationOtp,
   sendRegistrationOtp,
 } from "./otp.service.js";
+import { completeRegistrationWithoutPayment } from "./registration-payment.service.js";
 
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_RESEND_COOLDOWN_SECONDS = 60;
@@ -209,9 +210,22 @@ export const registerCustomer = async (data) => {
 
 export const verifyRegistrationOtp = async ({ email, otp }) => {
   const pending = await getPendingRegistration(email);
+  const registrationPaymentRequired =
+    process.env.REGISTRATION_PAYMENT_REQUIRED !== "false";
 
   // Return the existing verified registration
   if (pending.otpVerifiedAt) {
+    if (!registrationPaymentRequired) {
+      return {
+        ...(await completeRegistrationWithoutPayment({
+          pendingRegistrationId: pending.id,
+        })),
+        pendingRegistrationId: pending.id,
+        email: pending.email,
+        otpVerified: true,
+      };
+    }
+
     return {
       pendingRegistrationId: pending.id,
       email: pending.email,
@@ -285,6 +299,17 @@ export const verifyRegistrationOtp = async ({ email, otp }) => {
         otpVerifiedAt: true,
       },
     });
+
+  if (!registrationPaymentRequired) {
+    return {
+      ...(await completeRegistrationWithoutPayment({
+        pendingRegistrationId: verifiedRegistration.id,
+      })),
+      pendingRegistrationId: verifiedRegistration.id,
+      email: verifiedRegistration.email,
+      otpVerified: true,
+    };
+  }
 
   return {
     pendingRegistrationId: verifiedRegistration.id,

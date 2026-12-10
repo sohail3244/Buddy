@@ -85,10 +85,14 @@ export const register = async (req, res) => {
 export const verifyRegistrationOtp = async (req, res) => {
   try {
     const result = await UserService.verifyRegistrationOtp(req.body);
+    const paymentRequired =
+      process.env.REGISTRATION_PAYMENT_REQUIRED !== "false";
 
     return res.status(200).json({
       success: true,
-      message: "OTP verified successfully. Please complete registration payment",
+      message: paymentRequired
+        ? "OTP verified successfully. Please complete registration payment"
+        : "OTP verified successfully. Registration completed",
       data: result,
     });
   } catch (error) {

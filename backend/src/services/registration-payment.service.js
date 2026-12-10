@@ -50,10 +50,119 @@ const findExistingUser = async (email, mobileNumber) => {
     });
 };
 
+const registrationPaymentRequired = () =>
+    process.env.REGISTRATION_PAYMENT_REQUIRED !== "false";
+
+export const completeRegistrationWithoutPayment = async ({
+    pendingRegistrationId,
+}) => {
+    if (registrationPaymentRequired()) {
+        throw createError(
+            "Registration payment is required",
+            409
+        );
+    }
+
+    const pending = await prisma.pendingCustomerRegistration.findUnique({
+        where: { id: pendingRegistrationId },
+    });
+
+    if (!pending) {
+        throw createError(
+            "Registration not found. Please register again",
+            404
+        );
+    }
+
+    if (!pending.otpVerifiedAt) {
+        throw createError(
+            "Please verify your email OTP before registration",
+            403
+        );
+    }
+
+    if (pending.expiresAt <= new Date()) {
+        throw createError(
+            "Registration session has expired. Please register again",
+            400
+        );
+    }
+
+    const existingUser = await findExistingUser(
+        pending.email,
+        pending.mobileNumber
+    );
+
+    if (existingUser) {
+        throw createError(
+            "This customer is already registered",
+            409
+        );
+    }
+
+    try {
+        const createdUser = await prisma.$transaction(async (tx) => {
+            const user = await tx.user.create({
+                data: {
+                    name: `${pending.firstName} ${pending.lastName}`,
+                    firstName: pending.firstName,
+                    lastName: pending.lastName,
+                    email: pending.email,
+                    phone: pending.mobileNumber,
+                    mobileNumber: pending.mobileNumber,
+                    passwordHash: pending.passwordHash,
+                    role: "CUSTOMER",
+                    status: "ACTIVE",
+                    emailVerified: true,
+                    dateOfBirth: pending.dateOfBirth,
+                    gender: pending.gender,
+                    latitude: pending.latitude,
+                    longitude: pending.longitude,
+                    state: pending.state,
+                    city: pending.city,
+                    profilePhoto: pending.profilePhoto,
+                    galleryPhotos: pending.galleryPhotos,
+                    verificationSelfieKey: pending.verificationSelfieKey,
+                    verificationStatus: "PENDING",
+                },
+                select: publicUserSelect,
+            });
+
+            await tx.pendingCustomerRegistration.delete({
+                where: { id: pending.id },
+            });
+
+            return user;
+        });
+
+        return {
+            paymentRequired: false,
+            registrationCompleted: true,
+            user: createdUser,
+        };
+    } catch (error) {
+        if (error.code === "P2002") {
+            throw createError(
+                "Customer is already registered",
+                409
+            );
+        }
+
+        throw error;
+    }
+};
+
 // Step 1: Create Razorpay order
 export const createRegistrationOrder = async ({
     pendingRegistrationId,
 }) => {
+    if (!registrationPaymentRequired()) {
+        throw createError(
+            "Registration payments are temporarily disabled",
+            503
+        );
+    }
+
     const pending = await prisma.pendingCustomerRegistration.findUnique({
         where: { id: pendingRegistrationId },
     });
@@ -153,6 +262,13 @@ export const verifyRegistrationPayment = async ({
     razorpay_payment_id,
     razorpay_signature,
 }) => {
+    if (!registrationPaymentRequired()) {
+        throw createError(
+            "Registration payments are temporarily disabled",
+            503
+        );
+    }
+
     const payment = await prisma.registrationPayment.findUnique({
         where: {
             razorpayOrderId: razorpay_order_id,

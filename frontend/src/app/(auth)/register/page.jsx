@@ -1805,9 +1805,7 @@ export default function RegisterPage() {
               </div>
 
               <span className="text-2xl font-extrabold">
-                Rental
-                <span className="text-blue-200">GF</span>
-                <span className="text-violet-200">BF</span>
+                Buddy
               </span>
             </div>
 

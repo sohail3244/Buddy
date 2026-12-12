@@ -1,5 +1,5 @@
 {
-  "name": "token-management-backend",
+  "name": "Buddy",
   "version": "1.0.0",
   "description": "Multi-business Token Management System API",
   "main": "src/server.js",

@@ -1,74 +1,134 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
+
 import {
   Menu,
   X,
-  Heart,
-  ChevronDown,
-  UserRound,
+  ArrowUpRight,
+  ArrowRight,
   LogIn,
   ShieldCheck,
+  Heart,
 } from "lucide-react";
+import { AuroraText } from "./ui/aurora-text";
 
 const navLinks = [
-  { name: "Home", href: "/" },
-  { name: "Explore Companions", href: "/companions" },
-  { name: "How It Works", href: "/how-it-works" },
-  { name: "About Us", href: "/about" },
-  { name: "Contact", href: "/contact" },
+  { name: "Home", href: "/#home" },
+  { name: "Explore", href: "/#explore" },
+  { name: "How It Works", href: "/#how-it-works" },
+  { name: "About Us", href: "/#about" },
+  { name: "Contact", href: "/#contact" },
 ];
 
 export default function Header() {
   const [isOpen, setIsOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 20);
+    };
+
+    handleScroll();
+
+    window.addEventListener("scroll", handleScroll, {
+      passive: true,
+    });
+
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
 
   const closeMenu = () => setIsOpen(false);
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-slate-100 bg-white/95 backdrop-blur-xl">
-      <div className="mx-auto flex h-18 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+    <header
+      className={`sticky top-0 z-50 w-full border-b bg-white/95 backdrop-blur-xl transition-all duration-300 ${
+        scrolled
+          ? "border-slate-200 shadow-sm"
+          : "border-slate-100"
+      }`}
+    >
+      <div className="mx-auto flex h-17 max-w-7xl items-center justify-between gap-3 px-3 sm:h-20 sm:px-6 lg:px-8">
 
-        {/* Logo */}
+        {/* LOGO */}
+
         <Link
-          href="/"
+          href="/#home"
           onClick={closeMenu}
-          className="flex shrink-0 items-center gap-2"
+          className="flex min-w-0 shrink-0 items-center gap-2"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-linear-to-br from-blue-600 to-violet-600 text-white shadow-md shadow-blue-200">
-            <Heart size={21} fill="white" />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 sm:h-12 sm:w-12">
+
+            <Image
+              src="/favicon.ico"
+              alt="Buddy logo"
+              width={44}
+              height={44}
+              priority
+              className="h-8 w-8 object-contain sm:h-10 sm:w-10"
+            />
+
           </div>
 
           <div className="leading-tight">
-            <span className="block text-xl font-extrabold tracking-tight text-slate-900">
-              Buddy<span className="text-blue-600">GF</span>
-              <span className="text-violet-600">BF</span>
+
+            <span className="block text-xl font-black tracking-tight text-slate-900 sm:text-2xl">
+              <AuroraText>Buddy</AuroraText>
             </span>
-            <span className="text-[10px] font-medium tracking-wider text-slate-500">
+
+            <span className="block text-[8px] font-bold tracking-widest text-slate-400 sm:text-[9px]">
               MEET. CONNECT. ENJOY.
             </span>
+
           </div>
         </Link>
 
-        {/* Desktop Navigation */}
-        <nav className="hidden items-center gap-7 lg:flex">
+        {/* DESKTOP NAVIGATION */}
+
+        <nav
+          aria-label="Main navigation"
+          className="hidden items-center gap-6 lg:flex xl:gap-8"
+        >
           {navLinks.map((link) => (
             <Link
               key={link.name}
               href={link.href}
-              className="text-sm font-semibold text-slate-600 transition-colors hover:text-blue-600"
+              className="group relative whitespace-nowrap py-2 text-sm font-semibold text-slate-600 transition hover:text-violet-600"
             >
               {link.name}
+
+              <span className="absolute bottom-0 left-0 h-0.5 w-0 rounded-full bg-violet-600 transition-all duration-300 group-hover:w-full" />
             </Link>
           ))}
         </nav>
 
-        {/* Desktop Actions */}
-        <div className="hidden items-center gap-3 lg:flex">
+        {/* DESKTOP BUTTONS */}
+
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">
+
           <Link
             href="/login"
-            className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-blue-600"
+            className="flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 hover:text-violet-600"
           >
             <LogIn size={17} />
             Login
@@ -76,78 +136,120 @@ export default function Header() {
 
           <Link
             href="/register"
-            className="rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-200/60 transition hover:-translate-y-0.5 hover:shadow-xl"
+            className="group flex items-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-violet-200 transition hover:-translate-y-0.5"
           >
             Get Started
+
+            <ArrowUpRight
+              size={17}
+              className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+            />
           </Link>
+
         </div>
 
-        {/* Mobile Menu Button */}
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          aria-label={isOpen ? "Close navigation menu" : "Open navigation menu"}
-          aria-expanded={isOpen}
-          aria-controls="mobile-navigation"
-          className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 transition hover:bg-slate-50 lg:hidden"
+        {/* MOBILE ACTIONS */}
+
+        <div className="flex shrink-0 items-center gap-2 lg:hidden">
+
+          <Link
+            href="/register"
+            className="hidden rounded-lg bg-violet-600 px-3 py-2.5 text-xs font-bold text-white min-[400px]:inline-flex"
+          >
+            Join Now
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setIsOpen((previous) => !previous)}
+            aria-label={
+              isOpen
+                ? "Close navigation"
+                : "Open navigation"
+            }
+            aria-expanded={isOpen}
+            aria-controls="mobile-navigation"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-800 transition hover:bg-violet-50 hover:text-violet-600"
+          >
+            {isOpen ? (
+              <X size={22} />
+            ) : (
+              <Menu size={22} />
+            )}
+          </button>
+
+        </div>
+
+      </div>
+
+      {/* MOBILE MENU */}
+
+      {isOpen && (
+        <div
+          id="mobile-navigation"
+          className="max-h-[calc(100dvh-68px)] overflow-y-auto border-t border-slate-100 bg-white lg:hidden"
         >
-          {isOpen ? <X size={22} /> : <Menu size={22} />}
-        </button>
-      </div>
+          <nav
+            aria-label="Mobile navigation"
+            className="mx-auto max-w-7xl space-y-1 p-4"
+          >
+            {navLinks.map((link) => (
+              <Link
+                key={link.name}
+                href={link.href}
+                onClick={closeMenu}
+                className="flex items-center justify-between rounded-xl px-4 py-3.5 text-sm font-semibold text-slate-700 transition hover:bg-violet-50 hover:text-violet-600"
+              >
+                {link.name}
 
-      {/* Mobile Navigation */}
-      <div
-        id="mobile-navigation"
-        className={`overflow-hidden border-t border-slate-100 bg-white transition-all duration-300 lg:hidden ${
-          isOpen
-            ? "max-h-150 opacity-100"
-            : "max-h-0 border-t-transparent opacity-0"
-        }`}
-      >
-        <div className="space-y-1 px-4 pb-5 pt-3 sm:px-6">
-          {navLinks.map((link) => (
-            <Link
-              key={link.name}
-              href={link.href}
-              onClick={closeMenu}
-              className="flex items-center justify-between rounded-xl px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-blue-50 hover:text-blue-600"
-            >
-              {link.name}
-              <ChevronDown
-                size={16}
-                className="-rotate-90 text-slate-400"
+                <ArrowRight
+                  size={16}
+                  className="text-slate-400"
+                />
+              </Link>
+            ))}
+
+            <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
+
+              <Link
+                href="/login"
+                onClick={closeMenu}
+                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3.5 text-sm font-bold text-slate-700"
+              >
+                <LogIn size={17} />
+                Login
+              </Link>
+
+              <Link
+                href="/register"
+                onClick={closeMenu}
+                className="flex items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-3 py-3.5 text-sm font-bold text-white"
+              >
+                Join Now
+                <Heart size={15} />
+              </Link>
+
+            </div>
+
+            <div className="mt-4 flex items-start gap-3 rounded-xl bg-violet-50 p-3">
+
+              <ShieldCheck
+                size={21}
+                className="shrink-0 text-violet-600"
               />
-            </Link>
-          ))}
 
-          <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
-            <Link
-              href="/login"
-              onClick={closeMenu}
-              className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
-            >
-              <LogIn size={17} />
-              Login
-            </Link>
+              <p className="text-xs leading-relaxed text-slate-600">
+                A respectful, non-sexual companionship
+                platform exclusively for adults aged 18
+                and above.
+              </p>
 
-            <Link
-              href="/register"
-              onClick={closeMenu}
-              className="flex items-center justify-center rounded-xl bg-lAinear-to-r from-blue-600 to-violet-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-blue-200"
-            >
-              Get Started
-            </Link>
-          </div>
+            </div>
 
-          {/* Safety Notice */}
-          <div className="mt-3 flex items-center gap-2 rounded-xl bg-blue-50 p-3">
-            <ShieldCheck size={19} className="shrink-0 text-blue-600" />
-            <p className="text-xs leading-relaxed text-slate-600">
-              A safe, respectful and non-sexual companionship platform for adults 18+.
-            </p>
-          </div>
+          </nav>
         </div>
-      </div>
+      )}
+
     </header>
   );
 }

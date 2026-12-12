@@ -159,8 +159,7 @@ export default function Sidebar({ isOpen, onClose }) {
 
             <div>
               <p className="text-lg font-extrabold tracking-tight text-slate-900">
-                Rental<span className="text-blue-600">GF</span>
-                <span className="text-violet-600">BF</span>
+                Buddy
               </p>
               <p className="text-[9px] font-semibold tracking-widest text-slate-400">
                 USER DASHBOARD

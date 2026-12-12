@@ -8,7 +8,7 @@ const app = express();
 app.disable("x-powered-by");
 
 const allowedOrigins = (
-  process.env.FRONTEND_URL || "https://0s81413w-3000.inc1.devtunnels.ms"
+  process.env.FRONTEND_URL || "http://localhost:3000"
 )
   .split(",")
   .map((origin) => origin.trim())

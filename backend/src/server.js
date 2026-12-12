@@ -36,7 +36,7 @@ const server = http.createServer(app);
 
 const allowedOrigins = (
   process.env.FRONTEND_URL ||
-  "https://51b0lc44-3000.inc1.devtunnels.ms"
+  "http://localhost:3000"
 )
   .split(",")
   .map((origin) => origin.trim());

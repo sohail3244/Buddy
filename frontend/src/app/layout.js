@@ -142,6 +142,9 @@ export default function RootLayout({ children }) {
             position="top-right"
             reverseOrder={false}
             gutter={10}
+            containerStyle={{
+              zIndex: 2147483647,
+            }}
             toastOptions={{
               duration: 4000,
               style: {

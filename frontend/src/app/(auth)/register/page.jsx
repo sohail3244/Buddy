@@ -12,6 +12,7 @@ import {
   ArrowRight, CheckCircle2, RefreshCw, KeyRound,
   Camera, ImagePlus, X, UploadCloud, Images,
   Loader2, Info, Plus, Clock3, AlertCircle,
+  CreditCard,
 } from "lucide-react";
 
 import {
@@ -540,6 +541,11 @@ function OtpBottomSheet({
   isVerifying,
   isResending,
   resendSeconds,
+  paymentStep,
+  onPay,
+  isPaying,
+  otpError,
+  clearOtpError,
 }) {
   const inputRef = useRef(null);
   const dialogRef = useRef(null);
@@ -623,18 +629,43 @@ function OtpBottomSheet({
             id="otp-title"
             className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl"
           >
-            Verify your email
+            {paymentStep ? "Complete registration payment" : "Verify your email"}
           </h2>
 
           <p className="mt-3 text-sm leading-6 text-slate-500">
-            Enter the 6-digit verification code sent to
+            {paymentStep
+              ? "Your OTP was verified. Complete payment to create your account."
+              : "Enter the 6-digit verification code sent to"}
           </p>
 
-          <p className="mt-1 break-all text-sm font-bold text-slate-800">
-            {email}
-          </p>
+          {!paymentStep && (
+            <p className="mt-1 break-all text-sm font-bold text-slate-800">
+              {email}
+            </p>
+          )}
         </div>
 
+        {paymentStep ? (
+          <div className="mt-7">
+            <div className="rounded-2xl border border-blue-100 bg-blue-50 p-5 text-center">
+              <CreditCard className="mx-auto text-blue-600" size={28} />
+              <p className="mt-3 text-sm text-slate-500">Registration fee</p>
+              <p className="mt-1 text-3xl font-extrabold text-slate-900">
+                {paymentStep.currency === "INR" ? "₹" : ""}
+                {(Number(paymentStep.amount) / 100).toFixed(2)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onPay}
+              disabled={isPaying}
+              className={`${buttonClass} mt-5`}
+            >
+              {isPaying ? <LoadingSpinner /> : <CreditCard size={18} />}
+              {isPaying ? "Opening payment..." : "Pay & Create Account"}
+            </button>
+          </div>
+        ) : (
         <form onSubmit={onVerify} className="mt-7 space-y-5">
           <div className="relative">
             <input
@@ -644,9 +675,10 @@ function OtpBottomSheet({
               autoComplete="one-time-code"
               aria-label="Six digit email OTP"
               value={otp}
-              onChange={(event) =>
-                setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))
-              }
+              onChange={(event) => {
+                setOtp(event.target.value.replace(/\D/g, "").slice(0, 6));
+                clearOtpError?.();
+              }}
               maxLength={6}
               disabled={busy}
               className="absolute inset-0 z-10 h-full w-full cursor-text opacity-0"
@@ -668,6 +700,15 @@ function OtpBottomSheet({
               ))}
             </div>
           </div>
+
+          {otpError && !paymentStep && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-center text-sm font-semibold text-red-700"
+            >
+              {otpError}
+            </div>
+          )}
 
           <button
             type="submit"
@@ -711,6 +752,7 @@ function OtpBottomSheet({
             )}
           </div>
         </form>
+        )}
 
         <div className="mt-6 flex items-center justify-center gap-2 rounded-xl bg-slate-50 p-3 text-center text-xs leading-5 text-slate-500">
           <LockKeyhole size={15} className="shrink-0" />
@@ -959,7 +1001,10 @@ export default function RegisterPage() {
   const [accountData, setAccountData] = useState(null);
 
   const [otp, setOtp] = useState("");
+  const [otpError, setOtpError] = useState("");
   const [resendSeconds, setResendSeconds] = useState(0);
+  const [paymentStep, setPaymentStep] = useState(null);
+  const [isPaying, setIsPaying] = useState(false);
 
   const [profilePhotoFile, setProfilePhotoFile] = useState(null);
   const [galleryPhotoFiles, setGalleryPhotoFiles] = useState([]);
@@ -1881,6 +1926,43 @@ export default function RegisterPage() {
 
   // ==================== VERIFY EMAIL OTP ====================
 
+  const finishRegistration = (data, response) => {
+    const user =
+      data.user ||
+      data.customer ||
+      data.account ||
+      response?.user ||
+      null;
+
+    if (
+      !user?.id &&
+      !data.userId &&
+      data.registrationCompleted !== true &&
+      data.accountCreated !== true
+    ) {
+      throw new Error(
+        "Email verification response did not confirm account creation. Please contact support."
+      );
+    }
+
+    setAccountData({
+      id: user?.id || data.userId || null,
+      name: user?.name || `${formData.firstName} ${formData.lastName}`,
+      email: user?.email || formData.email,
+      status: user?.status || data.accountStatus || null,
+      verificationStatus:
+        user?.verificationStatus || data.verificationStatus || null,
+      rejectionReason: user?.rejectionReason || null,
+    });
+
+    setPaymentStep(null);
+    setShowOtpForm(false);
+    setOtp("");
+    setResendSeconds(0);
+    setIsEmailVerified(true);
+    toast.success("Registration completed successfully.");
+  };
+
   const handleVerifyOtp = async (event) => {
     event.preventDefault();
 
@@ -1894,6 +1976,7 @@ export default function RegisterPage() {
     }
 
     if (!/^\d{6}$/.test(otp)) {
+      setOtpError("Please enter a valid 6-digit OTP.");
       toast.error("Please enter a valid 6-digit OTP.");
       return;
     }
@@ -1912,113 +1995,26 @@ export default function RegisterPage() {
         );
       }
 
-      let data = response?.data || {};
+      const data = response?.data || {};
 
       if (
         data.paymentRequired === true ||
         data.registrationPaymentRequired === true ||
         data.paymentStatus === "PENDING"
       ) {
-        const orderResponse = await createRegistrationOrder({
+        setPaymentStep({
           pendingRegistrationId: data.pendingRegistrationId,
+          amount: data.amount,
+          currency: data.currency || "INR",
         });
-        const order =
-          orderResponse?.data?.data ||
-          orderResponse?.data ||
-          orderResponse;
-
-        await loadRazorpayScript();
-        const paymentResponse = await new Promise((resolve, reject) => {
-          const checkout = new window.Razorpay({
-            key: order.keyId,
-            amount: order.amount,
-            currency: order.currency,
-            order_id: order.orderId,
-            name: "Buddy Registration",
-            description: "Customer registration payment",
-            handler: async (razorpayResponse) => {
-              try {
-                const verified = await verifyRegistrationPayment({
-                  pendingRegistrationId: data.pendingRegistrationId,
-                  razorpay_order_id: razorpayResponse.razorpay_order_id,
-                  razorpay_payment_id: razorpayResponse.razorpay_payment_id,
-                  razorpay_signature: razorpayResponse.razorpay_signature,
-                });
-                resolve(verified);
-              } catch (error) {
-                reject(error);
-              }
-            },
-            modal: {
-              ondismiss: () =>
-                reject(new Error("Registration payment was cancelled.")),
-            },
-          });
-          checkout.open();
-        });
-
-        data =
-          paymentResponse?.data?.data ||
-          paymentResponse?.data ||
-          paymentResponse ||
-          {};
+        return;
       }
 
-      const user =
-        data.user ||
-        data.customer ||
-        data.account ||
-        response?.user ||
-        null;
-
-      if (
-        !user?.id &&
-        !data.userId &&
-        data.registrationCompleted !== true &&
-        data.accountCreated !== true
-      ) {
-        throw new Error(
-          "Email verification response did not confirm account creation. Please contact support."
-        );
-      }
-
-      const registeredAccount = {
-        id: user?.id || data.userId || null,
-
-        name:
-          user?.name ||
-          `${formData.firstName} ${formData.lastName}`,
-
-        email: user?.email || formData.email,
-
-        status:
-          user?.status ||
-          data.accountStatus ||
-          null,
-
-        verificationStatus:
-          user?.verificationStatus ||
-          data.verificationStatus ||
-          null,
-
-        rejectionReason:
-          user?.rejectionReason || null,
-      };
-
-      setAccountData(registeredAccount);
-
-      setShowOtpForm(false);
-      setOtp("");
-      setResendSeconds(0);
-
-      // Show success on same registration page.
-
-      setIsEmailVerified(true);
-
-      toast.success(
-        "Registration completed successfully."
-      );
+      finishRegistration(data, response);
     } catch (error) {
+      setOtpError(
+        getErrorMessage(error, "Unable to verify OTP. Please try again.")
+      );
       toast.error(
         getErrorMessage(
           error,
@@ -2027,6 +2023,81 @@ export default function RegisterPage() {
       );
     } finally {
       otpLockRef.current = false;
+    }
+  };
+
+  const handlePayRegistration = async () => {
+    if (!paymentStep?.pendingRegistrationId || isPaying) return;
+
+    setIsPaying(true);
+    try {
+      const orderResponse = await createRegistrationOrder({
+        pendingRegistrationId: paymentStep.pendingRegistrationId,
+      });
+      const order =
+        orderResponse?.data?.data ||
+        orderResponse?.data ||
+        orderResponse;
+
+      await loadRazorpayScript();
+      const paymentResponse = await new Promise((resolve, reject) => {
+        let settled = false;
+        const checkout = new window.Razorpay({
+          key: order.keyId,
+          amount: order.amount,
+          currency: order.currency,
+          order_id: order.orderId,
+          name: "Buddy Registration",
+          description: "Customer registration payment",
+          handler: async (razorpayResponse) => {
+            settled = true;
+            try {
+              const verified = await verifyRegistrationPayment({
+                pendingRegistrationId: paymentStep.pendingRegistrationId,
+                razorpay_order_id: razorpayResponse.razorpay_order_id,
+                razorpay_payment_id: razorpayResponse.razorpay_payment_id,
+                razorpay_signature: razorpayResponse.razorpay_signature,
+              });
+              resolve(verified);
+            } catch (error) {
+              reject(error);
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              if (!settled) {
+                reject(new Error("Registration payment was cancelled."));
+              }
+            },
+          },
+        });
+        checkout.on("payment.failed", (response) => {
+          settled = true;
+          reject(
+            new Error(
+              response?.error?.description ||
+                "Registration payment failed."
+            )
+          );
+        });
+        checkout.open();
+      });
+
+      const data =
+        paymentResponse?.data?.data ||
+        paymentResponse?.data ||
+        paymentResponse ||
+        {};
+      finishRegistration(data, paymentResponse);
+    } catch (error) {
+      toast.error(
+        getErrorMessage(
+          error,
+          "Payment could not be completed. Please try again."
+        )
+      );
+    } finally {
+      setIsPaying(false);
     }
   };
 
@@ -3080,6 +3151,11 @@ export default function RegisterPage() {
         isVerifying={isVerifyingOtp}
         isResending={isResendingOtp}
         resendSeconds={resendSeconds}
+        paymentStep={paymentStep}
+        onPay={handlePayRegistration}
+        isPaying={isPaying}
+        otpError={otpError}
+        clearOtpError={() => setOtpError("")}
       />
 
     </main>

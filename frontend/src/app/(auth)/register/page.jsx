@@ -878,6 +878,9 @@ function RegistrationSuccess({
             <p className="mt-1 text-xs leading-6 text-amber-700">
               Your verification selfie is pending review.
               Your account features will depend on your verification status.
+              Your ID will be activated within 24 hours.
+              Once your verification is successful, you will
+              receive a confirmation email.
             </p>
           </div>
         </div>

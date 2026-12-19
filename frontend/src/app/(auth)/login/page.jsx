@@ -409,7 +409,7 @@ export default function LoginPage() {
 
               {/* Remember Me */}
 
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+              {/* <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
 
                 <input
                   type="checkbox"
@@ -418,7 +418,7 @@ export default function LoginPage() {
 
                 Remember me
 
-              </label>
+              </label> */}
 
               {/* Submit Button */}
 

@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -13,8 +12,13 @@ import {
   LogIn,
   ShieldCheck,
   Heart,
+  House,
+  LayoutDashboard,
+  Loader2,
 } from "lucide-react";
+
 import { AuroraText } from "./ui/aurora-text";
+import { useAuth } from "@/hooks/useAuth";
 
 const navLinks = [
   { name: "Home", href: "/#home" },
@@ -27,6 +31,15 @@ const navLinks = [
 export default function Header() {
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+
+  const { user, isLoading } = useAuth();
+
+  const isLoggedIn = Boolean(user);
+  const isAdmin = user?.role === "SUPER_ADMIN";
+
+  const dashboardHref = isAdmin ? "/dashboard" : "/buddy";
+  const dashboardLabel = isAdmin ? "Dashboard" : "Buddy Home";
+  const DashboardIcon = isAdmin ? LayoutDashboard : House;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -70,7 +83,7 @@ export default function Header() {
     >
       <div className="mx-auto flex h-17 max-w-7xl items-center justify-between gap-3 px-3 sm:h-20 sm:px-6 lg:px-8">
 
-        {/* LOGO */}
+        {/* Logo */}
 
         <Link
           href="/#home"
@@ -78,18 +91,17 @@ export default function Header() {
           className="flex min-w-0 shrink-0 items-center gap-2"
         >
           <div className="-ml-3 -translate-y-1 flex h-14 w-14 shrink-0 items-center justify-center sm:-ml-5 sm:h-16 sm:w-16">
-  <Image
-    src="/logo.png"
-    alt="Buddy Logo"
-    width={64}
-    height={64}
-    priority
-    className="h-full w-full object-contain"
-  />
-</div>
+            <Image
+              src="/logo.png"
+              alt="Buddy Logo"
+              width={64}
+              height={64}
+              priority
+              className="h-full w-full object-contain"
+            />
+          </div>
 
           <div className="leading-tight">
-
             <span className="block text-xl font-black tracking-tight text-slate-900 sm:text-2xl">
               <AuroraText>Buddy</AuroraText>
             </span>
@@ -97,11 +109,10 @@ export default function Header() {
             <span className="block text-[8px] font-bold tracking-widest text-slate-400 sm:text-[9px]">
               MEET. CONNECT. ENJOY.
             </span>
-
           </div>
         </Link>
 
-        {/* DESKTOP NAVIGATION */}
+        {/* Desktop Navigation */}
 
         <nav
           aria-label="Main navigation"
@@ -120,42 +131,100 @@ export default function Header() {
           ))}
         </nav>
 
-        {/* DESKTOP BUTTONS */}
+        {/* Desktop Authentication Buttons */}
 
         <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          {isLoading ? (
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-xl bg-slate-50 px-5 py-3 text-sm font-medium text-slate-500"
+            >
+              <Loader2
+                size={18}
+                className="animate-spin text-violet-600"
+              />
 
-          <Link
-            href="/login"
-            className="flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 hover:text-violet-600"
-          >
-            <LogIn size={17} />
-            Login
-          </Link>
+              Loading...
+            </div>
+          ) : isLoggedIn ? (
+            <Link
+              href={dashboardHref}
+              className="group flex items-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-violet-200 transition hover:-translate-y-0.5 hover:shadow-xl"
+            >
+              <DashboardIcon size={19} />
 
-          <Link
-            href="/register"
-            className="group flex items-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-violet-200 transition hover:-translate-y-0.5"
-          >
-            Get Started
+              {dashboardLabel}
 
-            <ArrowUpRight
-              size={17}
-              className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
-            />
-          </Link>
+              <ArrowUpRight
+                size={17}
+                className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+              />
+            </Link>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className="flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 hover:text-violet-600"
+              >
+                <LogIn size={17} />
+                Login
+              </Link>
 
+              <Link
+                href="/register"
+                className="group flex items-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-violet-200 transition hover:-translate-y-0.5"
+              >
+                Get Started
+
+                <ArrowUpRight
+                  size={17}
+                  className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                />
+              </Link>
+            </>
+          )}
         </div>
 
-        {/* MOBILE ACTIONS */}
+        {/* Mobile Actions */}
 
         <div className="flex shrink-0 items-center gap-2 lg:hidden">
+          {isLoading ? (
+            <div
+              role="status"
+              aria-label="Checking login status"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50"
+            >
+              <Loader2
+                size={20}
+                className="animate-spin text-violet-600"
+              />
+            </div>
+          ) : isLoggedIn ? (
+            <Link
+              href={dashboardHref}
+              onClick={closeMenu}
+              aria-label={dashboardLabel}
+              title={dashboardLabel}
+              className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-3 text-xs font-bold text-white shadow-md shadow-violet-200 transition hover:opacity-90"
+            >
+              <DashboardIcon
+                size={19}
+                className="shrink-0"
+              />
 
-          <Link
-            href="/register"
-            className="hidden rounded-lg bg-violet-600 px-3 py-2.5 text-xs font-bold text-white min-[400px]:inline-flex"
-          >
-            Join Now
-          </Link>
+              <span className="hidden whitespace-nowrap min-[400px]:inline">
+                {dashboardLabel}
+              </span>
+            </Link>
+          ) : (
+            <Link
+              href="/register"
+              onClick={closeMenu}
+              className="hidden rounded-lg bg-violet-600 px-3 py-2.5 text-xs font-bold text-white min-[400px]:inline-flex"
+            >
+              Join Now
+            </Link>
+          )}
 
           <button
             type="button"
@@ -167,7 +236,7 @@ export default function Header() {
             }
             aria-expanded={isOpen}
             aria-controls="mobile-navigation"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-800 transition hover:bg-violet-50 hover:text-violet-600"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-800 transition hover:bg-violet-50 hover:text-violet-600"
           >
             {isOpen ? (
               <X size={22} />
@@ -175,12 +244,10 @@ export default function Header() {
               <Menu size={22} />
             )}
           </button>
-
         </div>
-
       </div>
 
-      {/* MOBILE MENU */}
+      {/* Mobile Menu */}
 
       {isOpen && (
         <div
@@ -207,30 +274,60 @@ export default function Header() {
               </Link>
             ))}
 
-            <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
+            <div className="border-t border-slate-100 pt-4">
+              {isLoading ? (
+                <div
+                  role="status"
+                  className="flex items-center justify-center gap-2 rounded-xl bg-slate-50 px-4 py-3.5 text-sm text-slate-500"
+                >
+                  <Loader2
+                    size={19}
+                    className="animate-spin text-violet-600"
+                  />
 
-              <Link
-                href="/login"
-                onClick={closeMenu}
-                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3.5 text-sm font-bold text-slate-700"
-              >
-                <LogIn size={17} />
-                Login
-              </Link>
+                  Checking account...
+                </div>
+              ) : isLoggedIn ? (
+                <Link
+                  href={dashboardHref}
+                  onClick={closeMenu}
+                  className="group flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-4 py-3.5 text-sm font-bold text-white shadow-md shadow-violet-200 transition hover:opacity-90"
+                >
+                  <DashboardIcon size={20} />
 
-              <Link
-                href="/register"
-                onClick={closeMenu}
-                className="flex items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-3 py-3.5 text-sm font-bold text-white"
-              >
-                Join Now
-                <Heart size={15} />
-              </Link>
+                  {dashboardLabel}
 
+                  <ArrowUpRight
+                    size={17}
+                    className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  />
+                </Link>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <Link
+                    href="/login"
+                    onClick={closeMenu}
+                    className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3.5 text-sm font-bold text-slate-700"
+                  >
+                    <LogIn size={17} />
+
+                    Login
+                  </Link>
+
+                  <Link
+                    href="/register"
+                    onClick={closeMenu}
+                    className="flex items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-3 py-3.5 text-sm font-bold text-white"
+                  >
+                    Join Now
+
+                    <Heart size={15} />
+                  </Link>
+                </div>
+              )}
             </div>
 
             <div className="mt-4 flex items-start gap-3 rounded-xl bg-violet-50 p-3">
-
               <ShieldCheck
                 size={21}
                 className="shrink-0 text-violet-600"
@@ -241,13 +338,10 @@ export default function Header() {
                 platform exclusively for adults aged 18
                 and above.
               </p>
-
             </div>
-
           </nav>
         </div>
       )}
-
     </header>
   );
 }

@@ -619,6 +619,8 @@ function BookingCard({
     isIncoming
   );
 
+  const [showImagePopup, setShowImagePopup] = useState(false);
+
   const canCancel =
     !isIncoming &&
     ["PENDING", "ACCEPTED"].includes(
@@ -639,19 +641,16 @@ function BookingCard({
         <div className="flex items-start gap-3">
 
           {image ? (
-
             <img
               src={image}
               alt={personName}
-              className="h-12 w-12 shrink-0 rounded-2xl object-cover"
+              onClick={() => setShowImagePopup(true)}
+              className="h-12 w-12 shrink-0 cursor-pointer rounded-2xl object-cover"
             />
-
           ) : (
-
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-lg font-bold text-blue-600">
               {personName.charAt(0).toUpperCase()}
             </div>
-
           )}
 
           <div className="min-w-0 flex-1">
@@ -876,6 +875,20 @@ function BookingCard({
 
       </div>
 
+      {showImagePopup && (
+  <div
+    className="fixed inset-0 z-100 flex items-center justify-center bg-black/80 p-4"
+    onClick={() => setShowImagePopup(false)}
+  >
+    <img
+      src={image}
+      alt={personName}
+      onClick={(event) => event.stopPropagation()}
+      className="max-h-[85vh] max-w-full rounded-xl object-contain"
+    />
+  </div>
+)}
+
     </article>
   );
 }
@@ -999,9 +1012,9 @@ export default function BookingsPage() {
         : activeTab === "MY_BOOKINGS"
           ? myBookings
           : [
-              ...myBookings,
-              ...incomingRequests,
-            ];
+            ...myBookings,
+            ...incomingRequests,
+          ];
 
     if (statusFilter !== "ALL") {
       list = list.filter(
@@ -1142,21 +1155,19 @@ export default function BookingsPage() {
         setActiveTab(key);
         setStatusFilter("ALL");
       }}
-      className={`flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-bold transition sm:text-sm ${
-        activeTab === key
+      className={`flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-bold transition sm:text-sm ${activeTab === key
           ? "bg-blue-600 text-white shadow-sm"
           : "bg-transparent text-slate-500 hover:bg-slate-100"
-      }`}
+        }`}
     >
 
       {label}
 
       <span
-        className={`rounded-full px-2 py-0.5 text-[10px] ${
-          activeTab === key
+        className={`rounded-full px-2 py-0.5 text-[10px] ${activeTab === key
             ? "bg-white/20 text-white"
             : "bg-slate-200 text-slate-600"
-        }`}
+          }`}
       >
         {count}
       </span>
@@ -1297,7 +1308,7 @@ export default function BookingsPage() {
             "ALL",
             "All",
             myBookings.length +
-              incomingRequests.length
+            incomingRequests.length
           )}
 
           {tabButton(
@@ -1391,19 +1402,19 @@ export default function BookingsPage() {
             {(search ||
               statusFilter !== "ALL") && (
 
-              <button
-                onClick={() => {
-                  setSearch("");
-                  setStatusFilter("ALL");
-                }}
-                className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-slate-100 px-3 text-xs font-bold text-slate-600"
-              >
-                <X size={14} />
+                <button
+                  onClick={() => {
+                    setSearch("");
+                    setStatusFilter("ALL");
+                  }}
+                  className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-slate-100 px-3 text-xs font-bold text-slate-600"
+                >
+                  <X size={14} />
 
-                Clear
-              </button>
+                  Clear
+                </button>
 
-            )}
+              )}
 
           </div>
 
@@ -1478,7 +1489,7 @@ export default function BookingsPage() {
           <EmptyState
             title={
               search ||
-              statusFilter !== "ALL"
+                statusFilter !== "ALL"
                 ? "No matching bookings"
                 : activeTab === "REQUESTS"
                   ? "No booking requests"
@@ -1486,7 +1497,7 @@ export default function BookingsPage() {
             }
             description={
               search ||
-              statusFilter !== "ALL"
+                statusFilter !== "ALL"
                 ? "Try changing your search or status filter."
                 : activeTab === "REQUESTS"
                   ? "Booking requests for your companion profile will appear here."
